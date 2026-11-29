@@ -646,8 +646,8 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       const undecodable: string[] = [];
       // One at a time: a decoded photo can take over 100MB of memory.
       for (const [index, { file, type }] of images.entries()) {
-        const limit = nextImageByteLimit(totalImageBytes([...attachedImagesRef.current, ...newImages]), images.length - index);
-        if (limit === null) throw new Error(t("chat.imagesTotalTooLarge"));
+        const attached = [...attachedImagesRef.current, ...newImages];
+        const limit = nextImageByteLimit(totalImageBytes(attached), attached.length, images.length - index);
         const prepared = await prepareImage(file, type, limit).catch(() => {
           throw new Error(t("chat.fileReadFailed", { name: file.name }));
         });
@@ -655,6 +655,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
         if (prepared) {
           newImages.push(draftImageToAttachedImage(prepared));
         } else {
+          if (file.size > MAX_UPLOAD_FILE_BYTES) throw new Error(t("chat.imageUnsupportedTooLarge", { name: file.name }));
           undecodable.push(file.name);
           uploadFiles.push(file);
         }

@@ -2,8 +2,9 @@
 import { getImageMime } from "./file-types";
 import { NATIVE_IMAGE_MIME_TYPES, sniffImageType, type Base64ImageAttachment } from "./image-attachments";
 
-// Models reject longer edges outright; engines downscale further on their own.
-const MAX_EDGE = 8000;
+// Beyond 20 images in a request, earlier turns included, the Claude API rejects
+// any image over 3000px. Models downscale below that anyway.
+const MAX_EDGE = 3000;
 // Safari's canvas limit (4096 × 4096).
 const MAX_CANVAS_PIXELS = 4096 * 4096;
 // Vectors carry no useful pixel size; icons would otherwise arrive unreadably small.

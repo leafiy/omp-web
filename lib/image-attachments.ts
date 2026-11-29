@@ -3,14 +3,15 @@ export const NATIVE_IMAGE_MIME_TYPES: readonly string[] = ["image/png", "image/j
 
 /** Server-side hard caps for one message. The composer already sends less. */
 export const MAX_ATTACHED_IMAGE_BYTES = 10 * 1024 * 1024;
-export const MAX_ATTACHED_IMAGES = 20;
-// 24MB as base64: below the 32MB model request and 64MB engine transport limits.
-export const MAX_ATTACHED_IMAGES_TOTAL_BYTES = 18 * 1024 * 1024;
+export const MAX_ATTACHED_IMAGES = 40;
+// 48MB as base64: below the 64MB engine transport and the 128MB Claude API request limits.
+export const MAX_ATTACHED_IMAGES_TOTAL_BYTES = 36 * 1024 * 1024;
 
 /** Largest image the composer reads from disk; it is shrunk before sending. */
-export const MAX_SOURCE_IMAGE_BYTES = 50 * 1024 * 1024;
-// 5MB as base64, the per-image model limit. Larger images are re-encoded.
-const MAX_SENT_IMAGE_BYTES = 3.75 * 1024 * 1024;
+export const MAX_SOURCE_IMAGE_BYTES = 100 * 1024 * 1024;
+// Stays below the Claude API's 10MB base64 limit per image. Larger images are re-encoded.
+const MAX_SENT_IMAGE_BYTES = 7 * 1024 * 1024;
+// Set aside for every free slot, so a message can always hold MAX_ATTACHED_IMAGES.
 const MIN_SENT_IMAGE_BYTES = 256 * 1024;
 
 export interface Base64ImageAttachment {
@@ -19,13 +20,14 @@ export interface Base64ImageAttachment {
 }
 
 /**
- * Byte limit for the next image when `usedBytes` are already attached and
- * `imagesLeft` (including this one) remain to be added. Null: the message is full.
- * Dividing by at least four keeps room for images added one at a time.
+ * Byte limit for the next image when `attached` images of `usedBytes` are in the
+ * message and `imagesLeft` (including this one) are being added. What the free
+ * slots do not reserve is shared; dividing it by at least three keeps some for
+ * images added one at a time.
  */
-export function nextImageByteLimit(usedBytes: number, imagesLeft: number): number | null {
-  const share = Math.floor((MAX_ATTACHED_IMAGES_TOTAL_BYTES - usedBytes) / Math.max(imagesLeft, 4));
-  return share < MIN_SENT_IMAGE_BYTES ? null : Math.min(share, MAX_SENT_IMAGE_BYTES);
+export function nextImageByteLimit(usedBytes: number, attached: number, imagesLeft: number): number {
+  const spare = MAX_ATTACHED_IMAGES_TOTAL_BYTES - usedBytes - (MAX_ATTACHED_IMAGES - attached) * MIN_SENT_IMAGE_BYTES;
+  return Math.min(MIN_SENT_IMAGE_BYTES + Math.floor(Math.max(0, spare) / Math.max(imagesLeft, 3)), MAX_SENT_IMAGE_BYTES);
 }
 
 /** The real format from the leading bytes (at least 32); browsers only guess from the file name. */
