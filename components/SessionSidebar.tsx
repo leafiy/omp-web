@@ -1,6 +1,7 @@
 "use client";
 
-import { historyClientCache } from "@/lib/history-client-cache";
+import { historyClientCache, historyUrl } from "@/lib/history-client-cache";
+import { canPrefetchHistory, createHistoryPrefetcher, pickPrefetchTargets, type HistoryPrefetcher } from "@/lib/history-prefetch";
 import { startVisiblePolling } from "@/lib/visible-polling";
 
 import { useEffect, useState, useCallback, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
@@ -398,6 +399,10 @@ export function SessionSidebar({ selectedSessionId, pendingSession, onSelectSess
   const explorerRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileExplorerRef = useRef<FileExplorerHandle>(null);
   const sessionListRequestRef = useRef(0);
+  const sessionListEtagRef = useRef<string | null>(null);
+  const firstListAttemptsRef = useRef(0);
+  const firstListRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (firstListRetryRef.current) clearTimeout(firstListRetryRef.current); }, []);
 
   const applyWaitingSessionIds = useCallback((ids: string[] | undefined) => {
     const next = new Set(ids ?? []);
@@ -415,20 +420,26 @@ export function SessionSidebar({ selectedSessionId, pendingSession, onSelectSess
 
   const loadSessions = useCallback(async (showLoading = false, options: { signal?: AbortSignal; quiet?: boolean } = {}) => {
     const request = ++sessionListRequestRef.current;
+    let settled = true;
     try {
       if (showLoading) setLoading(true);
-      const res = await fetch("/api/sessions", { cache: "no-store", signal: options.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json() as { sessions: SessionInfo[]; runningSessionIds?: string[]; waitingSessionIds?: string[]; pinState?: SessionPinSnapshot };
-      if (options.signal?.aborted || request !== sessionListRequestRef.current) return;
-      setAllSessions(data.sessions);
-      applyPinState(data.pinState);
-      // Treat the fetched running set as an initial fallback only. Once the
-      // lightweight poll is live, a slow session-list fetch cannot overwrite it.
-      if (!runningPollAuthoritativeRef.current) {
-        setRunningSessionIds(new Set(data.runningSessionIds ?? []));
-        applyWaitingSessionIds(data.waitingSessionIds);
-      }
+      const etag = sessionListEtagRef.current;
+      const res = await fetch("/api/sessions", { cache: "no-store", signal: options.signal, ...(etag ? { headers: { "If-None-Match": etag } } : {}) });
+      // Unchanged: the list on screen is the current one.
+      if (res.status !== 304) {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json() as { sessions: SessionInfo[]; runningSessionIds?: string[]; waitingSessionIds?: string[]; pinState?: SessionPinSnapshot };
+        if (options.signal?.aborted || request !== sessionListRequestRef.current) return;
+        sessionListEtagRef.current = res.headers.get("etag");
+        setAllSessions(data.sessions);
+        applyPinState(data.pinState);
+        // Treat the fetched running set as an initial fallback only. Once the
+        // lightweight poll is live, a slow session-list fetch cannot overwrite it.
+        if (!runningPollAuthoritativeRef.current) {
+          setRunningSessionIds(new Set(data.runningSessionIds ?? []));
+          applyWaitingSessionIds(data.waitingSessionIds);
+        }
+      } else if (options.signal?.aborted || request !== sessionListRequestRef.current) return;
       setError(null);
       if (!showLoading && !options.quiet) {
         setSessionRefreshDone(true);
@@ -436,14 +447,40 @@ export function SessionSidebar({ selectedSessionId, pendingSession, onSelectSess
         sessionRefreshTimerRef.current = setTimeout(() => setSessionRefreshDone(false), 2000);
       }
     } catch (e) {
-      if (!options.quiet && request === sessionListRequestRef.current) setError(String(e));
+      if (request === sessionListRequestRef.current) {
+        // Giving up on the first list drops the conversation the URL asks for, so
+        // a weak connection gets a few more tries before that.
+        if (showLoading && firstListAttemptsRef.current < 3) {
+          settled = false;
+          firstListRetryRef.current = setTimeout(() => void loadSessions(true), 1_500 * ++firstListAttemptsRef.current);
+        } else if (options.quiet) settled = false;
+        else setError(String(e));
+      }
     } finally {
-      if (!options.signal?.aborted && request === sessionListRequestRef.current) {
+      if (settled && !options.signal?.aborted && request === sessionListRequestRef.current) {
         setLoading(false);
         setSessionsLoaded(true);
       }
     }
   }, [applyWaitingSessionIds, applyPinState]);
+
+  // Fetch likely next conversations ahead, so switching does not wait for the network.
+  const prefetcherRef = useRef<HistoryPrefetcher | null>(null);
+  useEffect(() => {
+    const prefetcher = createHistoryPrefetcher({
+      load: (id) => historyClientCache.load(historyUrl(id), { background: true }),
+      busy: () => historyClientCache.busy(),
+      available: canPrefetchHistory,
+    });
+    prefetcherRef.current = prefetcher;
+    return () => { prefetcher.stop(); prefetcherRef.current = null; };
+  }, []);
+  const unreadKey = [...unreadSessionIds].join("\n");
+  useEffect(() => {
+    prefetcherRef.current?.update(pickPrefetchTargets(allSessions, {
+      selected: selectedSessionId, unread: unreadKey ? unreadKey.split("\n") : [], running: runningSessionIds, pinned: pinnedSessionIds,
+    }));
+  }, [allSessions, selectedSessionId, unreadKey, runningSessionIds, pinnedSessionIds]);
 
   const initialLoadDone = useRef(false);
   useEffect(() => {
@@ -1380,7 +1417,7 @@ function SessionItem({
         const body = await response.json().catch(() => null);
         throw new Error(body?.error || "Delete failed");
       }
-      historyClientCache.invalidate(session.id);
+      historyClientCache.forget(session.id);
       onDeleted?.(session.id);
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : "Delete failed");

@@ -40,6 +40,7 @@ function reveal(element: HTMLElement) {
 export function useTodoJump({
   sessionId,
   loading,
+  syncing,
   entryIds,
   historyTurns,
   historyTurnStates,
@@ -49,6 +50,8 @@ export function useTodoJump({
 }: {
   sessionId: string | undefined;
   loading: boolean;
+  /** Remembered content is on screen; the message may be in what is still to come. */
+  syncing: boolean;
   entryIds: string[];
   historyTurns: HistoryTurnSummary[];
   historyTurnStates: Record<string, HistoryTurnState>;
@@ -101,6 +104,7 @@ export function useTodoJump({
       finishTodoJump(request.nonce, state?.expanded && row ? undefined : "messageNotFound");
       return;
     }
+    if (syncing) return;
     finishTodoJump(request.nonce, "messageNotFound");
-  }, [request, sessionId, loading, entryIds, historyTurns, historyTurnStates, toggleHistoryTurn, scrollContainerRef, beforeScroll]);
+  }, [request, sessionId, loading, syncing, entryIds, historyTurns, historyTurnStates, toggleHistoryTurn, scrollContainerRef, beforeScroll]);
 }

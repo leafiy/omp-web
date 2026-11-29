@@ -1,5 +1,8 @@
 import type { AgentMessage, CustomMessage, ImageContent, TextContent } from "./types";
 
+/** Request header naming the window a browser already holds, so only newer messages are sent. */
+export const HISTORY_CURSOR_HEADER = "X-OMP-History-Cursor";
+
 /**
  * A history turn is one prompt the user sent plus everything the engine did
  * for it, up to the next prompt. Compaction summaries also start a turn

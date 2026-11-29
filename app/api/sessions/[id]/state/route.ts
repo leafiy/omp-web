@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { lastContextUsage } from "@/lib/context-usage-cache";
+import { browserAgentState } from "@/lib/agent-state-http";
 import { getRpcSession } from "@/lib/rpc-manager";
 import { resolveSessionPath } from "@/lib/session-reader";
 
@@ -21,7 +22,7 @@ export async function GET(
     }
 
     const state = await rpc.send({ type: "get_state" });
-    return NextResponse.json({ running: true, state });
+    return NextResponse.json({ running: true, state: browserAgentState(state, true) });
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 });
   }

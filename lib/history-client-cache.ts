@@ -1,53 +1,231 @@
 import type { SessionData } from "../hooks/useAgentSession";
 import type { AgentMessage } from "./types";
-import type { HistoryTurnSummary } from "./history-turns";
+import type { HistoryDelta } from "./history-page";
+import { HISTORY_CURSOR_HEADER, type HistoryTurnSummary } from "./history-turns";
 
 export class HistoryRequestError extends Error { constructor(readonly status: number) { super(`History HTTP ${status}`); } }
-type Entry = { data?: SessionData; etag?: string; bytes: number; pending?: Promise<SessionData> };
+/** Nothing arrived for too long; the request was dropped so that a new one can start. */
+export class HistoryStalledError extends Error { constructor() { super("History request timed out"); this.name = "HistoryStalledError"; } }
+
+interface Pending {
+  promise: Promise<SessionData>;
+  controller: AbortController;
+  /** Conversations on screen that wait for this response. Prefetches and chats left behind do not count. */
+  waiters: number;
+  /** Its response may predate a newer message, so it must not be cached or shared. */
+  detached: boolean;
+  received: number;
+  listeners: Set<(bytes: number) => void>;
+}
+interface Entry {
+  /** Last server snapshot and its validator. */
+  data?: SessionData; etag?: string; bytes: number;
+  /** What the conversation showed when it was left, when that is newer than `data`. */
+  view?: SessionData; viewBytes: number;
+  pending?: Pending;
+}
+export interface HistoryLoadOptions {
+  /** Aborting stops waiting. The download itself goes on for the cache unless something else needs it dropped. */
+  signal?: AbortSignal;
+  /** A prefetch: low priority, and dropped when an opened conversation has nothing to show. */
+  background?: boolean;
+  onProgress?: (bytes: number) => void;
+}
+
+const superseded = () => new DOMException("History request superseded", "AbortError");
+const prefixOf = (url: string) => url.split("?")[0] + "?";
+const sessionPrefix = (sessionId: string) => `/api/sessions/${encodeURIComponent(sessionId)}?`;
+
+async function readBody(response: Response, onChunk: (bytes: number) => void): Promise<string> {
+  if (!response.body) return response.text();
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    onChunk(value.byteLength);
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
+/** Null when the delta does not continue the snapshot it is meant for. */
+function mergeDelta(base: SessionData | undefined, response: SessionData, delta: HistoryDelta): SessionData | null {
+  if (!base?.page || base.page.prefix.totalMessages + base.context.messages.length !== delta.from) return null;
+  const grew = response.context.messages.length > 0;
+  return {
+    ...response,
+    page: { ...base.page, version: delta.version, total: delta.total, cursor: delta.cursor },
+    context: {
+      ...response.context,
+      // An unchanged list keeps its identity, so nothing re-renders or scrolls.
+      messages: grew ? [...base.context.messages, ...response.context.messages] : base.context.messages,
+      entryIds: grew ? [...base.context.entryIds, ...response.context.entryIds] : base.context.entryIds,
+    },
+  };
+}
 
 /**
  * Per-tab, bounded RAM only. No localStorage, IndexedDB, credentials or runtime state.
- * Removing an entry detaches (never aborts) its in-flight request: callers already
- * awaiting it still get a response, but it can no longer repopulate the cache.
- * Aborting surfaced as "AbortError" chat failures when a title update raced a reload.
+ *
+ * A snapshot stays displayable after newer messages arrive: opening a conversation
+ * shows what is known at once and revalidates it. Invalidating only guarantees that
+ * the next load asks the server again instead of sharing an older response. Callers
+ * already awaiting that older response still get it (aborting it surfaced as
+ * "AbortError" chat failures when a title update raced a reload); it is aborted only
+ * once nobody waits for it, so it cannot hold up the connection.
  */
-export function createHistoryClientCache(fetcher: typeof fetch = (...args) => fetch(...args), maxBytes = 20 * 1024 * 1024, maxEntries = 8) {
+export function createHistoryClientCache(
+  fetcher: typeof fetch = (...args) => fetch(...args),
+  maxBytes = 64 * 1024 * 1024,
+  maxEntries = 48,
+  timeouts = { firstByte: 25_000, idle: 15_000 },
+) {
   const cache = new Map<string, Entry>();
-  function remove(key: string) { cache.delete(key); }
+  const inFlight = new Set<Pending>();
+  const deleted = new Set<string>();
+
+  function detach(entry: Entry) {
+    const pending = entry.pending;
+    if (!pending) return;
+    entry.pending = undefined;
+    pending.detached = true;
+    if (pending.waiters === 0) pending.controller.abort(superseded());
+  }
+  function remove(key: string) {
+    const entry = cache.get(key);
+    if (!entry) return;
+    cache.delete(key);
+    detach(entry);
+  }
+  function clear(prefix = "") { for (const key of [...cache.keys()]) if (key.startsWith(prefix)) remove(key); }
+  function touch(key: string, entry: Entry) { cache.delete(key); cache.set(key, entry); }
+  function dropEmpty(key: string, entry: Entry) {
+    if (cache.get(key) === entry && !entry.pending && !entry.data && !entry.view) cache.delete(key);
+  }
   function trim() {
-    let bytes = [...cache.values()].reduce((n, entry) => n + entry.bytes, 0);
-    for (const [key, entry] of cache) {
-      if (cache.size <= maxEntries && bytes <= maxBytes) break;
-      bytes -= entry.bytes; remove(key);
+    let bytes = [...cache.values()].reduce((n, entry) => n + entry.bytes + entry.viewBytes, 0);
+    for (const [key, entry] of [...cache]) {
+      // The most recent conversation is always kept, or it could never be revalidated.
+      if (cache.size <= 1 || (cache.size <= maxEntries && bytes <= maxBytes)) break;
+      bytes -= entry.bytes + entry.viewBytes; remove(key);
     }
   }
+  /** An opened conversation with nothing to show gets the connection to itself. */
+  function preemptUnwanted(keep?: Entry) {
+    for (const [key, entry] of [...cache]) {
+      if (entry === keep || !entry.pending || entry.pending.waiters > 0) continue;
+      detach(entry);
+      dropEmpty(key, entry);
+    }
+  }
+  function join(pending: Pending, { signal, background, onProgress }: HistoryLoadOptions): Promise<SessionData> {
+    if (background || signal?.aborted) return pending.promise;
+    pending.waiters++;
+    if (onProgress) { pending.listeners.add(onProgress); if (pending.received) onProgress(pending.received); }
+    signal?.addEventListener("abort", () => {
+      pending.waiters--;
+      if (onProgress) pending.listeners.delete(onProgress);
+      if (pending.detached && pending.waiters === 0) pending.controller.abort(superseded());
+    }, { once: true });
+    return pending.promise;
+  }
+  async function request(url: string, entry: Entry, pending: Pending, background: boolean): Promise<SessionData> {
+    const { controller } = pending, base = entry.data;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const watch = (ms: number) => { clearTimeout(timer); timer = setTimeout(() => controller.abort(new HistoryStalledError()), ms); };
+    const aborted = new Promise<never>((_, reject) => controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true }));
+    aborted.catch(() => {});
+    try {
+      if (controller.signal.aborted) throw controller.signal.reason;
+      watch(timeouts.firstByte);
+      const headers: Record<string, string> = {};
+      if (base && entry.etag) headers["If-None-Match"] = entry.etag;
+      if (base?.page?.cursor) headers[HISTORY_CURSOR_HEADER] = base.page.cursor;
+      const response = await Promise.race([fetcher(url, {
+        cache: "no-store", headers, signal: controller.signal, ...(background ? { priority: "low" as const } : {}),
+      }), aborted]);
+      if ([401, 403].includes(response.status)) { clear(); throw new HistoryRequestError(response.status); }
+      if (response.status === 404) { clear(prefixOf(url)); throw new HistoryRequestError(404); }
+      if (response.status === 304 && base) return base;
+      if (!response.ok) throw new HistoryRequestError(response.status);
+      watch(timeouts.idle);
+      const text = await Promise.race([readBody(response, (bytes) => {
+        watch(timeouts.idle);
+        pending.received += bytes;
+        for (const listener of pending.listeners) listener(pending.received);
+      }), aborted]);
+      const { delta, ...received } = JSON.parse(text) as SessionData & { delta?: HistoryDelta };
+      const expectedId = decodeURIComponent(new URL(url, "http://history.local").pathname.split("/").at(-1)!);
+      if (received.sessionId !== expectedId || !Array.isArray(received.context?.messages) || received.context.messages.length !== received.context.entryIds?.length) throw new Error("Invalid history response");
+      const data = delta ? mergeDelta(base, received, delta) : received;
+      if (!data) { entry.data = undefined; entry.etag = undefined; entry.bytes = 0; throw new Error("Invalid history response"); }
+      // An unwritten live session has no snapshot to keep or revalidate.
+      if (cache.get(url) === entry && !pending.detached && !data.unpersisted) {
+        entry.data = data; entry.etag = response.headers.get("etag") ?? undefined;
+        entry.bytes = (delta ? entry.bytes : 0) + text.length * 3;
+        entry.view = undefined; entry.viewBytes = 0;
+        deleted.delete(prefixOf(url));
+        trim();
+      }
+      return data;
+    } finally { clearTimeout(timer); }
+  }
   return {
-    peek(url: string) { const entry = cache.get(url); if (entry) { cache.delete(url); cache.set(url, entry); } return entry?.data; },
-    invalidate(sessionId?: string) {
-      const prefix = sessionId ? `/api/sessions/${encodeURIComponent(sessionId)}?` : "";
-      for (const key of cache.keys()) if (key.startsWith(prefix)) remove(key);
+    /** What to show right away: the conversation as it was left, else its last snapshot. */
+    peek(url: string): SessionData | undefined {
+      const entry = cache.get(url), shown = entry?.view ?? entry?.data;
+      if (entry && shown) touch(url, entry);
+      return shown;
     },
-    load(url: string): Promise<SessionData> {
+    /** Newer content exists: keep showing what is known, but ask the server again. */
+    invalidate(sessionId?: string) {
+      const prefix = sessionId ? sessionPrefix(sessionId) : "";
+      for (const [key, entry] of [...cache]) if (key.startsWith(prefix)) { detach(entry); dropEmpty(key, entry); }
+    },
+    /** The content itself is gone (deleted, or rewound): nothing old may be shown again. */
+    forget(sessionId: string) {
+      clear(sessionPrefix(sessionId));
+      deleted.add(sessionPrefix(sessionId));
+    },
+    /** Keep what a conversation shows when it is left, including messages its snapshot does not have yet. */
+    remember(url: string, view: SessionData) {
+      if (deleted.has(prefixOf(url))) return;
+      const entry = cache.get(url) ?? { bytes: 0, viewBytes: 0 };
+      const known = new Set(entry.data?.context.messages);
+      const added = view.context.messages.filter((message) => !known.has(message));
+      const unchanged = added.length === 0 && view.context.messages.length === known.size;
+      entry.view = unchanged ? undefined : view;
+      entry.viewBytes = unchanged ? 0 : JSON.stringify(added).length * 3;
+      if (!entry.view && !entry.data) return;
+      touch(url, entry);
+      trim();
+    },
+    /** A conversation on screen is waiting for the network. */
+    busy(): boolean {
+      for (const pending of inFlight) if (pending.waiters > 0) return true;
+      return false;
+    },
+    load(url: string, options: HistoryLoadOptions = {}): Promise<SessionData> {
       const previous = cache.get(url);
-      if (previous?.pending) return previous.pending;
-      const entry: Entry = previous ?? { bytes: 0 };
-      cache.delete(url); cache.set(url, entry);
-      const work = Promise.resolve().then(async () => {
-        const response = await fetcher(url, { cache: "no-store", headers: entry.etag ? { "If-None-Match": entry.etag } : {} });
-        if ([401, 403].includes(response.status)) { for (const key of cache.keys()) remove(key); throw new HistoryRequestError(response.status); }
-        if (response.status === 404) { const prefix = url.split("?")[0] + "?"; for (const key of cache.keys()) if (key.startsWith(prefix)) remove(key); throw new HistoryRequestError(404); }
-        if (response.status === 304 && entry.data) return entry.data;
-        if (!response.ok) throw new HistoryRequestError(response.status);
-        const text = await response.text(), data = JSON.parse(text) as SessionData;
-        const expectedId = decodeURIComponent(new URL(url, "http://history.local").pathname.split("/").at(-1)!);
-        if (data.sessionId !== expectedId || !Array.isArray(data.context?.messages) || data.context.messages.length !== data.context.entryIds?.length) throw new Error("Invalid history response");
-        // An unwritten live session has no snapshot to keep or revalidate.
-        if (cache.get(url) === entry && !data.unpersisted) {
-          entry.data = data; entry.etag = response.headers.get("etag") ?? undefined; entry.bytes = text.length * 3; trim();
-        }
-        return data;
-      }).finally(() => { if (entry.pending === work) entry.pending = undefined; });
-      entry.pending = work; trim(); return work;
+      if (!options.background && !previous?.data && !previous?.view) preemptUnwanted(previous);
+      if (previous?.pending) { touch(url, previous); return join(previous.pending, options); }
+      const entry: Entry = previous ?? { bytes: 0, viewBytes: 0 };
+      touch(url, entry);
+      const pending: Pending = {
+        promise: undefined as unknown as Promise<SessionData>,
+        controller: new AbortController(), waiters: 0, detached: false, received: 0, listeners: new Set(),
+      };
+      pending.promise = Promise.resolve().then(() => request(url, entry, pending, options.background === true)).finally(() => {
+        inFlight.delete(pending);
+        if (entry.pending === pending) entry.pending = undefined;
+        dropEmpty(url, entry);
+      });
+      // A caller that stopped waiting must not turn a dropped download into an unhandled rejection.
+      pending.promise.catch(() => {});
+      inFlight.add(pending);
+      entry.pending = pending;
+      trim();
+      return join(pending, options);
     },
   };
 }

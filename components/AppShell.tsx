@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useRef, useEffect } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { preferredEngine, rememberChatChoice } from "@/lib/chat-preferences";
 import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { useBrowserTitle } from "@/hooks/useBrowserTitle";
@@ -55,8 +55,17 @@ type SessionCopyField = "file" | "id";
 
 const TOP_BAR_ICON_BUTTON_SIZE = 36;
 
+/**
+ * The page holds its own state; the URL only records it for a reload. A router
+ * navigation would fetch the page again for every conversation switch, and when
+ * that request fails Next reloads the whole page: slow on a weak connection, and
+ * it throws away every loaded conversation.
+ */
+function replaceUrl(url: string) {
+  window.history.replaceState(null, "", url);
+}
+
 export function AppShell() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const [initialNavigation] = useState(() => getInitialNavigation(searchParams));
   const { isStarfield } = useTheme();
@@ -401,12 +410,9 @@ export function AppShell() {
     setInitialSessionRestored(true);
     // On mobile, collapse the overlay drawer so the chat is revealed after pick.
     if (isMobile && !isRestore) setSidebarOpen(false);
-    // Skip router.replace when restoring from URL — the param is already correct
-    // and calling replace in production Next.js triggers a Suspense remount loop
-    if (!isRestore) {
-      router.replace(`?session=${encodeURIComponent(session.id)}`, { scroll: false });
-    }
-  }, [router, isMobile, syncActiveProject]);
+    // When restoring from the URL, the param is already correct.
+    if (!isRestore) replaceUrl(`?session=${encodeURIComponent(session.id)}`);
+  }, [isMobile, syncActiveProject]);
 
   // A todo link names only the web session ID; select it from the server list.
   const selectedSessionIdForTodo = selectedSession?.id ?? null;
@@ -440,8 +446,8 @@ export function AppShell() {
     setSystemPrompt(null);
     setActiveTopPanel(null);
     if (isMobile) setSidebarOpen(false);
-    router.replace(`?cwd=${encodeURIComponent(cwd)}`, { scroll: false });
-  }, [router, isMobile, syncActiveProject, newSessionEngine]);
+    replaceUrl(`?cwd=${encodeURIComponent(cwd)}`);
+  }, [isMobile, syncActiveProject, newSessionEngine]);
 
   const handleEngineChange = useCallback((engine: AgentEngine) => {
     if (engine === activeEngine || installedEngines[engine] !== true) return;
@@ -485,8 +491,8 @@ export function AppShell() {
     setSelectedSession(session);
     setRefreshKey((k) => k + 1);
     hydrateSelectedSession(session.id);
-    router.replace(`?session=${encodeURIComponent(session.id)}`, { scroll: false });
-  }, [router, hydrateSelectedSession]);
+    replaceUrl(`?session=${encodeURIComponent(session.id)}`);
+  }, [hydrateSelectedSession]);
 
   const handleAgentEnd = useCallback(() => {
     setRefreshKey((k) => k + 1);
@@ -513,8 +519,8 @@ export function AppShell() {
       engine: engineForSession(newSessionId),
     }));
     hydrateSelectedSession(newSessionId);
-    router.replace(`?session=${encodeURIComponent(newSessionId)}`, { scroll: false });
-  }, [router, hydrateSelectedSession]);
+    replaceUrl(`?session=${encodeURIComponent(newSessionId)}`);
+  }, [hydrateSelectedSession]);
 
   const handleInitialRestoreDone = useCallback(() => {
     setInitialSessionRestored(true);
@@ -531,9 +537,9 @@ export function AppShell() {
       setBranchActiveLeafId(null);
       setSystemPrompt(null);
       setActiveTopPanel(null);
-      router.replace("/", { scroll: false });
+      replaceUrl("/");
     }
-  }, [selectedSession, router]);
+  }, [selectedSession]);
 
   const handleOpenFile = useCallback((
     filePath: string,

@@ -10,7 +10,9 @@ export interface HistoryTotals {
  * `turns` outlines every turn before the loaded window, oldest first; each one
  * is fetched whole through the turn route. `before` is the first loaded entry.
  */
-export interface HistoryPage { version: string; before: string | null; total: number; prefix: HistoryTotals; turns: HistoryTurnSummary[]; }
+export interface HistoryPage { version: string; before: string | null; total: number; prefix: HistoryTotals; turns: HistoryTurnSummary[]; cursor?: string; }
+/** Messages appended to the window a request's cursor names; `from` is their index on the branch. */
+export interface HistoryDelta { from: number; version: string; total: number; cursor: string; }
 export function historyTotals(messages: AgentMessage[]): HistoryTotals {
   const totals: HistoryTotals = { userMessages: 0, assistantMessages: 0, toolCalls: 0, toolResults: 0, totalMessages: messages.length, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0 };
   for (const m of messages) {

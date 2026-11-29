@@ -7,10 +7,21 @@ type Snapshot = { version: string; bytes: number; entries: SessionEntry[] };
 declare global { var __ompWebFileSnapshots: Map<string, Snapshot> | undefined; }
 const MAX_BYTES = 64 * 1024 * 1024;
 
-export function sessionFileVersion(path: string): string {
+const digest = (text: string, length: number) => createHash("sha256").update(text).digest("hex").slice(0, length);
+
+/** `version` changes with any write; `file` stays the same while one file only grows. */
+export function sessionFileState(path: string): { version: string; file: string; size: number } {
   const s = statSync(path, { bigint: true });
   if (!s.isFile()) throw new Error("Not a session file");
-  return createHash("sha256").update(`${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`).digest("hex").slice(0, 32);
+  return {
+    version: digest(`${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`, 32),
+    file: digest(`${s.dev}:${s.ino}`, 16),
+    size: Number(s.size),
+  };
+}
+
+export function sessionFileVersion(path: string): string {
+  return sessionFileState(path).version;
 }
 
 /** In-memory read-only snapshots; every lookup validates file identity. */

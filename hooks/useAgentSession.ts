@@ -40,6 +40,9 @@ export interface HistoryTurnState {
 
 const NO_HISTORY_TURNS: HistoryTurnSummary[] = [];
 
+/** Remembered content is on screen: still being checked, or the check did not get through. */
+export type HistorySync = "syncing" | "failed" | null;
+
 export interface SessionData {
   page?: HistoryPage;
   info?: SessionInfo | null;
@@ -434,6 +437,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // Last persisted window (entry IDs parallel to messages); streamed additions are not included.
   const loadedWindowRef = useRef<{ messages: AgentMessage[]; entryIds: string[] }>({ messages: [], entryIds: [] });
   const historyLoadRevision = useRef(0), messageRevision = useRef(0);
+  // One history read at a time waits for the network; a newer one takes its place.
+  const historyLoadAbortRef = useRef<AbortController | null>(null);
+  // Ends with this chat window, so a conversation left behind frees its connections.
+  const lifetimeRef = useRef<AbortController | null>(null);
+  const [historySync, setHistorySync] = useState<HistorySync>(null);
+  const [historyProgress, setHistoryProgress] = useState(0);
   const [loading, setLoading] = useState(!isNew);
   const [error, setError] = useState<string | null>(null);
   const [activeLeafId, setActiveLeafId] = useState<string | null>(null);
@@ -547,6 +556,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const promptRunIdRef = useRef(0);
   const contextRevisionRef = useRef(0);
   const optimisticUserMessageRef = useRef<AgentMessage | null>(null);
+  // What to remember when this conversation is left.
+  const leaveViewRef = useRef({ data, messages, entryIds, activeLeafId });
+  leaveViewRef.current = { data, messages, entryIds, activeLeafId };
 
   const setToolPresetState = opts.setToolPreset ?? setToolPreset;
 
@@ -629,27 +641,34 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, []);
 
   const loadSession = useCallback(async (sid: string, showLoading = false, includeState = false, backgroundSignal?: AbortSignal) => {
-    let messagesLoaded = false;
+    let messagesLoaded = false, nothingShown = false;
     const revision = ++historyLoadRevision.current, streamRevision = messageRevision.current, modelRevision = contextRevisionRef.current;
     const runId = promptRunIdRef.current, thinkingRevision = thinkingChangeRevisionRef.current, eventRevision = agentEventRevisionRef.current;
     const current = () => mountedRef.current && !backgroundSignal?.aborted && sessionIdRef.current === sid && promptRunIdRef.current === runId && historyLoadRevision.current === revision && messageRevision.current === streamRevision && contextRevisionRef.current === modelRevision && thinkingChangeRevisionRef.current === thinkingRevision && agentEventRevisionRef.current === eventRevision;
+    // A superseded read must not compete with this one for a slow connection.
+    historyLoadAbortRef.current?.abort();
+    const request = new AbortController();
+    historyLoadAbortRef.current = request;
     const url = historyUrl(sid);
-    const apply = (d: SessionData) => {
+    const load = () => historyClientCache.load(url, { signal: request.signal, ...(nothingShown ? { onProgress: setHistoryProgress } : {}) });
+    const apply = (d: SessionData, remembered = false) => {
       if (!current() || d.sessionId !== sid) return;
       if (d.unpersisted) {
         // A new chat's first prompt and stream are shown locally; the engine writes
         // its file once a reply lands. Keep that view and the pending sync.
-        setError(null);
+        setError(null); setHistorySync(null);
         messagesLoaded = true; if (showLoading) setLoading(false);
         return;
       }
-      historySyncNeededRef.current = false;
+      if (!remembered) historySyncNeededRef.current = false;
+      setHistorySync(remembered ? "syncing" : null);
       setData(d); setActiveLeafId(d.leafId);
       // A conditional 304 returns the same snapshot. Do not churn the message
       // list (or scroll position) on every idle synchronization tick.
       if (loadedWindowRef.current.messages !== d.context.messages) applyHistoryWindow(d);
       setCurrentModelOverride(null); setError(null);
-      if (d.info && (d.info.name ?? "") !== knownSessionNameRef.current) {
+      // A remembered title may be older than the one in the session list.
+      if (!remembered && d.info && (d.info.name ?? "") !== knownSessionNameRef.current) {
         knownSessionNameRef.current = d.info.name ?? "";
         onSessionNameChange?.(sid, knownSessionNameRef.current);
       }
@@ -657,14 +676,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       messagesLoaded = true; if (showLoading) setLoading(false);
     };
     try {
-      const cached = historyClientCache.peek(url);
-      if (showLoading && cached) apply(cached);
-      else if (showLoading) setLoading(true);
+      const cached = showLoading ? historyClientCache.peek(url) : undefined;
+      // Never replace what is already on screen with an older snapshot.
+      if (cached && loadedWindowRef.current.messages.length === 0) apply(cached, true);
+      else if (showLoading && !cached) { nothingShown = true; setHistoryProgress(0); setLoading(true); }
       let d: SessionData;
-      try { d = await historyClientCache.load(url); }
+      try { d = await load(); }
       catch (failure) {
         if (!(failure instanceof HistoryRequestError) || failure.status !== 409 || !current()) throw failure;
-        historyClientCache.invalidate(sid); d = await historyClientCache.load(url);
+        historyClientCache.invalidate(sid); d = await load();
       }
       if (!current()) return null;
       apply(d);
@@ -672,7 +692,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
       try {
         const contextRevision = contextRevisionRef.current;
-        const stateRes = await fetch(`/api/sessions/${encodeURIComponent(sid)}/state`);
+        const stateRes = await fetch(`/api/sessions/${encodeURIComponent(sid)}/state`, { signal: lifetimeRef.current?.signal });
         if (!stateRes.ok) throw new Error(`HTTP ${stateRes.status}`);
         const agentState = await stateRes.json() as { running: boolean; state?: AgentStateResponse; lastContextUsage?: AgentStateResponse["contextUsage"] };
         if (sessionIdRef.current !== sid) return null;
@@ -696,18 +716,24 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
         return agentState;
       } catch (e) {
-        console.error("Failed to load agent state:", e);
+        if (!lifetimeRef.current?.signal.aborted) console.error("Failed to load agent state:", e);
         return null;
       }
     } catch (e) {
       // A superseded request is not a history failure; the newer load applies.
       if (e instanceof DOMException && e.name === "AbortError") return null;
       if (current()) {
-        if (e instanceof HistoryRequestError && [401, 403, 404].includes(e.status)) {
+        const definitive = e instanceof HistoryRequestError && [401, 403, 404].includes(e.status);
+        if (definitive) {
           setData(null); setMessages([]); setEntryIds([]); setHistoryPage(null); setHistoryTurnStates({});
           loadedWindowRef.current = { messages: [], entryIds: [] };
         }
-        if (!backgroundSignal || (e instanceof HistoryRequestError && [401, 403, 404].includes(e.status))) setError(String(e));
+        // A weak connection must not take away what is already on screen. Polling
+        // keeps trying, and a failed background check alone is not worth a message.
+        if (!definitive && loadedWindowRef.current.messages.length > 0) {
+          historySyncNeededRef.current = true;
+          setHistorySync((sync) => backgroundSignal && sync === null ? null : "failed");
+        } else if (!backgroundSignal || definitive) { setHistorySync(null); setError(e instanceof Error ? e.message : String(e)); }
       }
       return null;
     } finally {
@@ -717,12 +743,26 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const loadContext = useCallback(async (sid: string, leafId: string | null) => {
     const revision = ++historyLoadRevision.current, streamRevision = messageRevision.current;
+    historyLoadAbortRef.current?.abort();
+    const request = new AbortController();
+    historyLoadAbortRef.current = request;
     try {
-      const d = await historyClientCache.load(historyUrl(sid, leafId ? { leafId } : {}));
+      const d = await historyClientCache.load(historyUrl(sid, leafId ? { leafId } : {}), { signal: request.signal });
       if (!mountedRef.current || sessionIdRef.current !== sid || historyLoadRevision.current !== revision || messageRevision.current !== streamRevision || d.unpersisted) return;
       applyHistoryWindow(d);
     } catch { if (mountedRef.current && historyLoadRevision.current === revision) setHistoryPageError("History could not be loaded. Please retry."); }
   }, [applyHistoryWindow]);
+
+  /** Start over instead of waiting for a request that may never finish. */
+  const reloadHistory = useCallback(() => {
+    const sid = sessionIdRef.current;
+    if (!sid) { setError(null); return; }
+    historyClientCache.invalidate(sid);
+    const empty = loadedWindowRef.current.messages.length === 0;
+    if (empty) setError(null);
+    setHistorySync((sync) => sync && "syncing");
+    void loadSession(sid, empty);
+  }, [loadSession]);
 
   /** Expand or collapse one outlined turn; the first expansion fetches it whole. */
   const toggleHistoryTurn = useCallback(async (turn: HistoryTurnSummary) => {
@@ -1396,7 +1436,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (sessionIdRef.current) {
           const sid = sessionIdRef.current, run = promptRunIdRef.current, revision = contextRevisionRef.current;
           loadSession(sid);
-          fetch(`/api/agent/${encodeURIComponent(sid)}`)
+          fetch(`/api/agent/${encodeURIComponent(sid)}?full=1`)
             .then((r) => r.json())
             .then((d: { state?: AgentStateResponse }) => {
               if (sessionIdRef.current !== sid || promptRunIdRef.current !== run || contextRevisionRef.current !== revision) return;
@@ -1791,7 +1831,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     if (!sid) return false;
     try {
       const result = await sendAgentCommand<{ conversation?: boolean; text?: string; files?: { filesChanged?: string[] } }>(sid, { type: "rewind", entryId, mode });
-      historyClientCache.invalidate(sid);
+      historyClientCache.forget(sid);
       await loadSession(sid, true);
       // Like the terminal: the rewound prompt returns to the composer for editing.
       if (result?.conversation && result.text) opts.chatInputRef?.current?.editText(result.text);
@@ -2412,6 +2452,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // Load session on mount
   useEffect(() => {
     mountedRef.current = true;
+    const lifetime = new AbortController();
+    lifetimeRef.current = lifetime;
     if (session) {
       sessionIdRef.current = session.id;
       loadSession(session.id, true, true).then((agentState) => {
@@ -2461,6 +2503,23 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       bashRecoveryIdRef.current += 1;
       cancelEventStreamGrace();
       closeEvents();
+      lifetime.abort();
+      historyLoadAbortRef.current?.abort();
+      // Coming back shows this at once, including messages newer than the last
+      // snapshot. A branch that is only being previewed is not the conversation.
+      const left = leaveViewRef.current, sid = sessionIdRef.current, page = historyPageRef.current;
+      if (sid && left.messages.length > 0 && (!left.data || left.activeLeafId === left.data.leafId)) {
+        historyClientCache.remember(historyUrl(sid), {
+          ...(left.data ?? { filePath: "", tree: [], info: null }),
+          sessionId: sid,
+          leafId: left.data?.leafId ?? null,
+          page: page ?? undefined,
+          context: {
+            thinkingLevel: "", model: null, ...left.data?.context,
+            messages: left.messages, entryIds: left.entryIds,
+          },
+        });
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -2593,7 +2652,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   return {
     // State
     data, loading, error, activeLeafId, messages, entryIds, streamState, taskSnapshot, taskStatusStale,
-    historyPageError,
+    historyPageError, historySync, historyProgress, reloadHistory,
     historyTurns: historyPage?.turns ?? NO_HISTORY_TURNS, historyTurnStates, toggleHistoryTurn,
     agentRunning, modelNames, modelList, modelError, modelScopeWarnings, modelThinkingLevels, modelThinkingLevelMaps, effortControlAvailable, newSessionModel, toolPreset, thinkingLevel,
     retryInfo, contextUsage: sessionStats?.contextUsage ?? contextUsage, systemPrompt, forkingEntryId,

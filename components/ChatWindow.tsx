@@ -10,6 +10,7 @@ import { countToolCallBlocks, getAssistantErrorMessage, getDisplayableAssistantB
 import { MessageView } from "./MessageView";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
+import { HistoryLoadError, HistoryLoading, HistorySyncNotice } from "./HistoryLoadState";
 import { HistoryTurnToggle } from "./HistoryTurnFold";
 import { ExtensionStatusBar } from "./ExtensionStatusBar";
 import { NewSessionDirectoryPicker } from "./NewSessionDirectoryPicker";
@@ -205,7 +206,7 @@ export function ChatWindow({ session, newSessionCwd, engine: newChatEngine, onNe
 
   const {
     loading, error, messages, entryIds, streamState, taskSnapshot, taskStatusStale,
-    historyPageError, historyTurns, historyTurnStates, toggleHistoryTurn,
+    historyPageError, historySync, historyProgress, reloadHistory, historyTurns, historyTurnStates, toggleHistoryTurn,
     agentRunning, bashRunning, pendingBash, modelNames, modelList, modelError, modelScopeWarnings, modelThinkingLevels, modelThinkingLevelMaps, effortControlAvailable, thinkingLevel,
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, sessionStats,
@@ -370,6 +371,7 @@ export function ChatWindow({ session, newSessionCwd, engine: newChatEngine, onNe
   useTodoJump({
     sessionId: session?.id,
     loading,
+    syncing: historySync === "syncing",
     entryIds,
     historyTurns,
     historyTurnStates,
@@ -452,21 +454,11 @@ export function ChatWindow({ session, newSessionCwd, engine: newChatEngine, onNe
   const aboveEditorWidgets = extensionWidgets.filter((widget) => widget.placement !== "belowEditor");
   const belowEditorWidgets = extensionWidgets.filter((widget) => widget.placement === "belowEditor");
 
-  if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center text-text-muted">
-         {t("chat.loadingSession")}
-      </div>
-    );
-  }
+  if (loading) return <HistoryLoading received={historyProgress} onRetry={reloadHistory} t={t} />;
 
-  if (error) {
-    return (
-      <div className="flex h-full items-center justify-center text-red-400">
-        {error}
-      </div>
-    );
-  }
+  // A failed request must not take away what is already on screen.
+  const nothingShown = displayedMessages.length === 0 && !streamState.isStreaming;
+  if (error && nothingShown) return <HistoryLoadError error={error} onRetry={reloadHistory} t={t} />;
 
   return (
     <div
@@ -860,6 +852,7 @@ export function ChatWindow({ session, newSessionCwd, engine: newChatEngine, onNe
             messageRefs={messageRefs}
           />
         )}
+        <HistorySyncNotice sync={historySync} error={error} onRetry={reloadHistory} t={t} />
       </div>
 
       </>

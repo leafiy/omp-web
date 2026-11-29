@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { createHash } from "node:crypto";
-import { sessionFileVersion } from "@/lib/session-file-cache";
-import { windowHistory, lightHistoryTree } from "@/lib/history-page";
-import { guardHistoryRequest, historyHeaders } from "@/lib/history-http";
+import { sessionFileState, sessionFileVersion } from "@/lib/session-file-cache";
+import { windowHistory, lightHistoryTree, type HistoryDelta, type HistoryPage } from "@/lib/history-page";
+import { historyCursor, historyDelta } from "@/lib/history-delta";
+import { HISTORY_CURSOR_HEADER } from "@/lib/history-turns";
+import { etagMatches, guardHistoryRequest, historyHeaders } from "@/lib/history-http";
 import { existsSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
 import {
@@ -156,12 +158,12 @@ export async function GET(
 
     const searchParams = new URL(req.url).searchParams;
     const windowed = searchParams.get("window") === "1";
-    const version = sessionFileVersion(filePath);
+    const file = sessionFileState(filePath), version = file.version;
     if (windowed && searchParams.has("version") && searchParams.get("version") !== version) return NextResponse.json({ error: "History changed; refresh the latest page" }, { status: 409, headers: historyHeaders });
     const liveLeafId = getRpcSession(id)?.getActiveLeafId();
-    const etag = '"' + createHash("sha256").update(JSON.stringify(["history-v2", id, version, liveLeafId, searchParams.toString()])).digest("hex") + '"';
+    const etag = '"' + createHash("sha256").update(JSON.stringify(["history-v3", id, version, liveLeafId, searchParams.toString()])).digest("hex") + '"';
     const headers = { ...historyHeaders, ETag: etag };
-    if (windowed && req.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
+    if (windowed && etagMatches(req, etag)) return new Response(null, { status: 304, headers });
     const sm = openSessionManager(filePath);
     const entries = sm.getEntries() as never;
     const leafId = searchParams.has("leafId") ? searchParams.get("leafId") || null : liveLeafId !== undefined ? liveLeafId : sm.getLeafId();
@@ -170,7 +172,17 @@ export async function GET(
     const deferToolResultImages = !windowed && searchParams.has("deferMedia");
     const context = buildSessionContext(entries, leafId, { deferThinking, deferToolResultImages });
     // Recent turns arrive whole; older turns are outlined and fetched whole on expand.
-    const paged = windowed ? windowHistory(context, version) : undefined;
+    // A browser that already holds a window of this branch only needs what came after it.
+    const appended = windowed ? historyDelta(context, req.headers.get(HISTORY_CURSOR_HEADER), file) : null;
+    let shown: typeof context = context, page: HistoryPage | undefined, delta: HistoryDelta | undefined;
+    if (appended) {
+      shown = { ...context, messages: context.messages.slice(appended.from), entryIds: context.entryIds.slice(appended.from) };
+      delta = { from: appended.from, version, total: context.messages.length, cursor: historyCursor(context, appended.start, file) };
+    } else if (windowed) {
+      const paged = windowHistory(context, version);
+      shown = paged.context;
+      page = { ...paged.page, cursor: historyCursor(context, context.messages.length - paged.context.messages.length, file) };
+    }
 
     const header = sm.getHeader();
     let modified = header?.timestamp ?? new Date().toISOString();
@@ -202,8 +214,9 @@ export async function GET(
     return NextResponse.json({
       sessionId: id, filePath, info, leafId,
       tree: windowed ? lightHistoryTree(tree) : tree,
-      context: paged?.context ?? context,
-      ...(paged ? { page: paged.page } : {}),
+      context: shown,
+      ...(page ? { page } : {}),
+      ...(delta ? { delta } : {}),
     }, { headers });
   } catch (error) {
     const missing = error && typeof error === "object" && "code" in error && error.code === "ENOENT";
