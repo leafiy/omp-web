@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useI18n } from "@/hooks/useI18n";
+import { historyDisk } from "@/lib/history-disk-cache";
 
 type Status = { configured: boolean; invalid: boolean; authenticated: boolean };
 
@@ -29,7 +30,11 @@ export function LoginForm() {
       .then((body: Status) => {
         if (cancelled) return;
         if (body.authenticated) window.location.replace("/");
-        else setStatus(body);
+        else {
+          setStatus(body);
+          // Signed out, here or on another device: no conversations stay in this browser.
+          if (body.authenticated === false) void historyDisk.suspend();
+        }
       })
       .catch(() => { if (!cancelled) setStatus({ configured: true, invalid: false, authenticated: false }); });
     return () => { cancelled = true; };

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { sessionFileState, sessionFileVersion } from "@/lib/session-file-cache";
 import { windowHistory, lightHistoryTree, type HistoryDelta, type HistoryPage } from "@/lib/history-page";
 import { historyCursor, historyDelta } from "@/lib/history-delta";
-import { HISTORY_CURSOR_HEADER } from "@/lib/history-turns";
+import { HISTORY_CURSOR_HEADER, HISTORY_FORMAT } from "@/lib/history-turns";
 import { etagMatches, guardHistoryRequest, historyHeaders } from "@/lib/history-http";
 import { existsSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
@@ -161,7 +161,7 @@ export async function GET(
     const file = sessionFileState(filePath), version = file.version;
     if (windowed && searchParams.has("version") && searchParams.get("version") !== version) return NextResponse.json({ error: "History changed; refresh the latest page" }, { status: 409, headers: historyHeaders });
     const liveLeafId = getRpcSession(id)?.getActiveLeafId();
-    const etag = '"' + createHash("sha256").update(JSON.stringify(["history-v3", id, version, liveLeafId, searchParams.toString()])).digest("hex") + '"';
+    const etag = '"' + createHash("sha256").update(JSON.stringify([`history-v${HISTORY_FORMAT}`, id, version, liveLeafId, searchParams.toString()])).digest("hex") + '"';
     const headers = { ...historyHeaders, ETag: etag };
     if (windowed && etagMatches(req, etag)) return new Response(null, { status: 304, headers });
     const sm = openSessionManager(filePath);

@@ -1,5 +1,12 @@
 import type { AgentMessage, CustomMessage, ImageContent, TextContent } from "./types";
 
+/**
+ * Version of the history a browser receives. Browsers keep it on disk across
+ * deployments: raise this whenever message conversion, the window or the
+ * response shape changes, so that nothing stored in the old form is reused.
+ */
+export const HISTORY_FORMAT = 3;
+
 /** Request header naming the window a browser already holds, so only newer messages are sent. */
 export const HISTORY_CURSOR_HEADER = "X-OMP-History-Cursor";
 

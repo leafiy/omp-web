@@ -4,6 +4,8 @@ import type { HistorySync } from "@/hooks/useAgentSession";
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
+/** Long enough for this browser's own disk to answer, so that switching does not flash. */
+const SHOW_AFTER_MS = 200;
 const SLOW_AFTER_MS = 4_000;
 const SYNC_NOTICE_AFTER_MS = 1_500;
 
@@ -37,10 +39,11 @@ function Centered({ role, children }: { role: "status" | "alert"; children: Reac
 /** Nothing of this conversation is known yet. Other conversations stay reachable from the sidebar. */
 export function HistoryLoading({ received, onRetry, t }: { received: number; onRetry: () => void; t: Translate }) {
   const [attempt, setAttempt] = useState(0);
+  const visible = useElapsed(SHOW_AFTER_MS, null);
   const slow = useElapsed(SLOW_AFTER_MS, attempt);
   return (
     <Centered role="status">
-      <div>{t("chat.loadingSession")}{received > 0 ? ` ${formatBytes(received)}` : ""}</div>
+      <div style={{ visibility: visible ? "visible" : "hidden" }}>{t("chat.loadingSession")}{received > 0 ? ` ${formatBytes(received)}` : ""}</div>
       {slow && <>
         <div style={{ fontSize: 12 }}>{t("chat.loadingSlow")}</div>
         <button type="button" style={retryStyle} onClick={() => { setAttempt((n) => n + 1); onRetry(); }}>{t("chat.retryLoad")}</button>

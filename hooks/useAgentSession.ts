@@ -16,6 +16,7 @@ import { normalizeToolCalls } from "@/lib/normalize";
 import { hasActiveTasks, hasUnknownTasks, type AgentTaskSnapshot } from "@/lib/agent-task-types";
 import { createAgentSession, sendAgentCommand } from "@/lib/agent-client";
 import { resolveContextUsage } from "@/lib/context-usage";
+import { historyDisk } from "@/lib/history-disk-cache";
 import { fetchHistoryTurn, historyClientCache, historyUrl, HistoryRequestError } from "@/lib/history-client-cache";
 import type { HistoryPage } from "@/lib/history-page";
 import { historyTurnKey, type HistoryTurnSummary } from "@/lib/history-turns";
@@ -650,7 +651,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const request = new AbortController();
     historyLoadAbortRef.current = request;
     const url = historyUrl(sid);
-    const load = () => historyClientCache.load(url, { signal: request.signal, ...(nothingShown ? { onProgress: setHistoryProgress } : {}) });
+    const load = () => historyClientCache.load(url, { signal: request.signal, ...(nothingShown ? {
+      onProgress: setHistoryProgress,
+      onSnapshot: (d: SessionData) => { if (loadedWindowRef.current.messages.length === 0) apply(d, true); },
+    } : {}) });
     const apply = (d: SessionData, remembered = false) => {
       if (!current() || d.sessionId !== sid) return;
       if (d.unpersisted) {
@@ -2454,6 +2458,27 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     mountedRef.current = true;
     const lifetime = new AbortController();
     lifetimeRef.current = lifetime;
+    // Coming back shows this at once, including messages newer than the last
+    // snapshot. A branch that is only being previewed is not the conversation.
+    const rememberView = () => {
+      const left = leaveViewRef.current, sid = sessionIdRef.current, page = historyPageRef.current;
+      if (!sid || left.messages.length === 0 || (left.data && left.activeLeafId !== left.data.leafId)) return;
+      historyClientCache.remember(historyUrl(sid), {
+        ...(left.data ?? { filePath: "", tree: [], info: null }),
+        sessionId: sid,
+        leafId: left.data?.leafId ?? null,
+        page: page ?? undefined,
+        context: {
+          thinkingLevel: "", model: null, ...left.data?.context,
+          messages: left.messages, entryIds: left.entryIds,
+        },
+      });
+    };
+    // A hidden page may be discarded, and a reload never unmounts it.
+    const onPageHide = () => { rememberView(); void historyDisk.flush(); };
+    const onVisibilityChange = () => { if (document.visibilityState === "hidden") onPageHide(); };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", onPageHide);
     if (session) {
       sessionIdRef.current = session.id;
       loadSession(session.id, true, true).then((agentState) => {
@@ -2505,21 +2530,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       closeEvents();
       lifetime.abort();
       historyLoadAbortRef.current?.abort();
-      // Coming back shows this at once, including messages newer than the last
-      // snapshot. A branch that is only being previewed is not the conversation.
-      const left = leaveViewRef.current, sid = sessionIdRef.current, page = historyPageRef.current;
-      if (sid && left.messages.length > 0 && (!left.data || left.activeLeafId === left.data.leafId)) {
-        historyClientCache.remember(historyUrl(sid), {
-          ...(left.data ?? { filePath: "", tree: [], info: null }),
-          sessionId: sid,
-          leafId: left.data?.leafId ?? null,
-          page: page ?? undefined,
-          context: {
-            thinkingLevel: "", model: null, ...left.data?.context,
-            messages: left.messages, entryIds: left.entryIds,
-          },
-        });
-      }
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", onPageHide);
+      rememberView();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

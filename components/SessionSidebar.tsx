@@ -1,6 +1,7 @@
 "use client";
 
 import { historyClientCache, historyUrl } from "@/lib/history-client-cache";
+import { historyDisk } from "@/lib/history-disk-cache";
 import { canPrefetchHistory, createHistoryPrefetcher, pickPrefetchTargets, type HistoryPrefetcher } from "@/lib/history-prefetch";
 import { startVisiblePolling } from "@/lib/visible-polling";
 
@@ -401,6 +402,8 @@ export function SessionSidebar({ selectedSessionId, pendingSession, onSelectSess
   const sessionListRequestRef = useRef(0);
   const sessionListEtagRef = useRef<string | null>(null);
   const firstListAttemptsRef = useRef(0);
+  /** A list is on screen: the server's, or the one this browser remembers. */
+  const listShownRef = useRef(false);
   const firstListRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (firstListRetryRef.current) clearTimeout(firstListRetryRef.current); }, []);
 
@@ -422,7 +425,7 @@ export function SessionSidebar({ selectedSessionId, pendingSession, onSelectSess
     const request = ++sessionListRequestRef.current;
     let settled = true;
     try {
-      if (showLoading) setLoading(true);
+      if (showLoading && !listShownRef.current) setLoading(true);
       const etag = sessionListEtagRef.current;
       const res = await fetch("/api/sessions", { cache: "no-store", signal: options.signal, ...(etag ? { headers: { "If-None-Match": etag } } : {}) });
       // Unchanged: the list on screen is the current one.
@@ -430,9 +433,11 @@ export function SessionSidebar({ selectedSessionId, pendingSession, onSelectSess
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json() as { sessions: SessionInfo[]; runningSessionIds?: string[]; waitingSessionIds?: string[]; pinState?: SessionPinSnapshot };
         if (options.signal?.aborted || request !== sessionListRequestRef.current) return;
+        listShownRef.current = true;
         sessionListEtagRef.current = res.headers.get("etag");
         setAllSessions(data.sessions);
         applyPinState(data.pinState);
+        historyDisk.writeList({ etag: sessionListEtagRef.current, sessions: data.sessions, pinnedSessionIds: data.pinState?.pinnedSessionIds ?? [] });
         // Treat the fetched running set as an initial fallback only. Once the
         // lightweight poll is live, a slow session-list fetch cannot overwrite it.
         if (!runningPollAuthoritativeRef.current) {
@@ -482,12 +487,25 @@ export function SessionSidebar({ selectedSessionId, pendingSession, onSelectSess
     }));
   }, [allSessions, selectedSessionId, unreadKey, runningSessionIds, pinnedSessionIds]);
 
+  // After a reload, show the list this browser remembers until the server answers.
+  const restoreSessionList = useCallback(async () => {
+    const stored = await historyDisk.readList();
+    if (!stored || listShownRef.current) return;
+    listShownRef.current = true;
+    sessionListEtagRef.current = stored.etag;
+    setAllSessions(stored.sessions);
+    // Below any server revision: shown, but not editable, until the server confirms it.
+    applyPinState({ revision: -0.5, pinnedSessionIds: stored.pinnedSessionIds });
+    setLoading(false);
+  }, [applyPinState]);
+
   const initialLoadDone = useRef(false);
   useEffect(() => {
     const isFirst = !initialLoadDone.current;
     initialLoadDone.current = true;
-    loadSessions(isFirst);
-  }, [loadSessions, refreshKey]);
+    if (isFirst) void restoreSessionList().then(() => loadSessions(true));
+    else void loadSessions(false);
+  }, [loadSessions, restoreSessionList, refreshKey]);
 
   // Running IDs alone miss short turns, renames, deletions and new sessions
   // created on another device. Refresh the full projection quietly as well.
@@ -533,13 +551,14 @@ export function SessionSidebar({ selectedSessionId, pendingSession, onSelectSess
   // (also when the list is empty or failed, so the shell never waits forever).
   const restoredRef = useRef(false);
   useEffect(() => {
-    if (!sessionsLoaded || restoredRef.current) return;
+    if (restoredRef.current) return;
+    // A remembered list already allows choosing another conversation; that choice stands.
+    const target = initialSessionId && selectedSessionId === null ? allSessions.find((s) => s.id === initialSessionId) : undefined;
+    if (!target && !sessionsLoaded && selectedSessionId === null) return;
     restoredRef.current = true;
-    if (!initialSessionId) return;
-    const target = allSessions.find((s) => s.id === initialSessionId);
     if (target) onSelectSession(target, true);
-    else onInitialRestoreDone?.();
-  }, [sessionsLoaded, allSessions, initialSessionId, onSelectSession, onInitialRestoreDone]);
+    else if (initialSessionId && selectedSessionId === null) onInitialRestoreDone?.();
+  }, [sessionsLoaded, allSessions, initialSessionId, selectedSessionId, onSelectSession, onInitialRestoreDone]);
 
   const startNewSession = useCallback((cwd: string) => {
     // A client-side placeholder ID: the engine is spawned lazily on first use.

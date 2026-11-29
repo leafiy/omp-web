@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import type { SessionContext } from "./types";
 import { HISTORY_WINDOW_MAX_CHARS, HISTORY_WINDOW_MAX_TURNS } from "./history-page";
-import { turnRanges } from "./history-turns";
+import { HISTORY_FORMAT, turnRanges } from "./history-turns";
 
 type HistoryFile = { file: string; size: number };
 type Context = Pick<SessionContext, "messages" | "entryIds">;
 
 function hashIds(ids: string[]): string {
-  return createHash("sha256").update(ids.join("\n")).digest("hex").slice(0, 32);
+  return createHash("sha256").update([HISTORY_FORMAT, ...ids].join("\n")).digest("hex").slice(0, 32);
 }
 
 /**

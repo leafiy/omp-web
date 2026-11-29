@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useI18n } from "@/hooks/useI18n";
+import { historyDisk } from "@/lib/history-disk-cache";
 
 const inputStyle: React.CSSProperties = {
   width: "100%", boxSizing: "border-box", padding: "6px 9px", fontSize: 13,
@@ -37,6 +38,7 @@ export function WebAccountSettings() {
     setBusy("logout");
     try { await fetch("/api/web-auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); }
     catch { /* the cookie may already be gone; still leave the app */ }
+    await historyDisk.suspend();
     window.location.replace("/login");
   }
 

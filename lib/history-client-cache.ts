@@ -1,5 +1,6 @@
 import type { SessionData } from "../hooks/useAgentSession";
 import type { AgentMessage } from "./types";
+import { historyDisk, type StoredHistory } from "./history-disk-cache";
 import type { HistoryDelta } from "./history-page";
 import { HISTORY_CURSOR_HEADER, type HistoryTurnSummary } from "./history-turns";
 
@@ -15,14 +16,18 @@ interface Pending {
   /** Its response may predate a newer message, so it must not be cached or shared. */
   detached: boolean;
   received: number;
-  listeners: Set<(bytes: number) => void>;
+  listeners: Set<HistoryLoadOptions>;
 }
-interface Entry {
-  /** Last server snapshot and its validator. */
-  data?: SessionData; etag?: string; bytes: number;
-  /** What the conversation showed when it was left, when that is newer than `data`. */
-  view?: SessionData; viewBytes: number;
-  pending?: Pending;
+/**
+ * `data` is the last server snapshot and `etag` its validator. `view` is what the
+ * conversation showed when it was left, when that is newer than `data`.
+ */
+interface Entry extends StoredHistory { pending?: Pending }
+/** The part of the disk cache used here; every method is safe to call when it is off. */
+export interface HistoryStore {
+  read(key: string): Promise<StoredHistory | undefined>;
+  write(key: string, value: StoredHistory): void;
+  remove(prefix: string): void;
 }
 export interface HistoryLoadOptions {
   /** Aborting stops waiting. The download itself goes on for the cache unless something else needs it dropped. */
@@ -30,6 +35,8 @@ export interface HistoryLoadOptions {
   /** A prefetch: low priority, and dropped when an opened conversation has nothing to show. */
   background?: boolean;
   onProgress?: (bytes: number) => void;
+  /** Called before the network answers when this browser's disk knows the conversation. */
+  onSnapshot?: (data: SessionData) => void;
 }
 
 const superseded = () => new DOMException("History request superseded", "AbortError");
@@ -65,7 +72,7 @@ function mergeDelta(base: SessionData | undefined, response: SessionData, delta:
 }
 
 /**
- * Per-tab, bounded RAM only. No localStorage, IndexedDB, credentials or runtime state.
+ * Bounded RAM per tab, backed by the optional disk cache. No credentials or runtime state.
  *
  * A snapshot stays displayable after newer messages arrive: opening a conversation
  * shows what is known at once and revalidates it. Invalidating only guarantees that
@@ -79,6 +86,7 @@ export function createHistoryClientCache(
   maxBytes = 64 * 1024 * 1024,
   maxEntries = 48,
   timeouts = { firstByte: 25_000, idle: 15_000 },
+  disk?: HistoryStore,
 ) {
   const cache = new Map<string, Entry>();
   const inFlight = new Set<Pending>();
@@ -96,6 +104,12 @@ export function createHistoryClientCache(
     if (!entry) return;
     cache.delete(key);
     detach(entry);
+  }
+  /** Only the conversation itself is stored, not the branches previewed in it. */
+  const stored = (url: string) => disk && !url.includes("leafId=") ? disk : undefined;
+  function save(url: string, entry: Entry) {
+    if (!entry.data && !entry.view) return;
+    stored(url)?.write(url, { data: entry.data, etag: entry.etag, bytes: entry.bytes, view: entry.view, viewBytes: entry.viewBytes });
   }
   function clear(prefix = "") { for (const key of [...cache.keys()]) if (key.startsWith(prefix)) remove(key); }
   function touch(key: string, entry: Entry) { cache.delete(key); cache.set(key, entry); }
@@ -118,19 +132,35 @@ export function createHistoryClientCache(
       dropEmpty(key, entry);
     }
   }
-  function join(pending: Pending, { signal, background, onProgress }: HistoryLoadOptions): Promise<SessionData> {
+  function join(pending: Pending, options: HistoryLoadOptions): Promise<SessionData> {
+    const { signal, background, onProgress } = options;
     if (background || signal?.aborted) return pending.promise;
     pending.waiters++;
-    if (onProgress) { pending.listeners.add(onProgress); if (pending.received) onProgress(pending.received); }
+    pending.listeners.add(options);
+    if (pending.received) onProgress?.(pending.received);
     signal?.addEventListener("abort", () => {
       pending.waiters--;
-      if (onProgress) pending.listeners.delete(onProgress);
+      pending.listeners.delete(options);
       if (pending.detached && pending.waiters === 0) pending.controller.abort(superseded());
     }, { once: true });
     return pending.promise;
   }
+  /** A conversation this tab does not hold may still be on disk, with its validators. */
+  async function restore(url: string, entry: Entry, pending: Pending, store: HistoryStore): Promise<void> {
+    const found = await store.read(url);
+    if (!found || pending.detached || entry.data || cache.get(url) !== entry) return;
+    entry.data = found.data; entry.etag = found.etag; entry.bytes = found.bytes;
+    if (!entry.view) { entry.view = found.view; entry.viewBytes = found.viewBytes; }
+    touch(url, entry);
+    trim();
+    const shown = entry.view ?? entry.data;
+    if (shown) for (const listener of [...pending.listeners]) listener.onSnapshot?.(shown);
+  }
   async function request(url: string, entry: Entry, pending: Pending, background: boolean): Promise<SessionData> {
-    const { controller } = pending, base = entry.data;
+    const { controller } = pending, store = stored(url);
+    if (store && !entry.data && !deleted.has(prefixOf(url))) await restore(url, entry, pending, store);
+    if (pending.waiters > 0 && !entry.data && !entry.view) preemptUnwanted(entry);
+    const base = entry.data;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const watch = (ms: number) => { clearTimeout(timer); timer = setTimeout(() => controller.abort(new HistoryStalledError()), ms); };
     const aborted = new Promise<never>((_, reject) => controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true }));
@@ -145,26 +175,31 @@ export function createHistoryClientCache(
         cache: "no-store", headers, signal: controller.signal, ...(background ? { priority: "low" as const } : {}),
       }), aborted]);
       if ([401, 403].includes(response.status)) { clear(); throw new HistoryRequestError(response.status); }
-      if (response.status === 404) { clear(prefixOf(url)); throw new HistoryRequestError(404); }
+      if (response.status === 404) { clear(prefixOf(url)); disk?.remove(prefixOf(url)); throw new HistoryRequestError(404); }
       if (response.status === 304 && base) return base;
       if (!response.ok) throw new HistoryRequestError(response.status);
       watch(timeouts.idle);
       const text = await Promise.race([readBody(response, (bytes) => {
         watch(timeouts.idle);
         pending.received += bytes;
-        for (const listener of pending.listeners) listener(pending.received);
+        for (const listener of pending.listeners) listener.onProgress?.(pending.received);
       }), aborted]);
       const { delta, ...received } = JSON.parse(text) as SessionData & { delta?: HistoryDelta };
       const expectedId = decodeURIComponent(new URL(url, "http://history.local").pathname.split("/").at(-1)!);
       if (received.sessionId !== expectedId || !Array.isArray(received.context?.messages) || received.context.messages.length !== received.context.entryIds?.length) throw new Error("Invalid history response");
       const data = delta ? mergeDelta(base, received, delta) : received;
-      if (!data) { entry.data = undefined; entry.etag = undefined; entry.bytes = 0; throw new Error("Invalid history response"); }
+      if (!data) {
+        entry.data = undefined; entry.etag = undefined; entry.bytes = 0;
+        disk?.remove(prefixOf(url));
+        throw new Error("Invalid history response");
+      }
       // An unwritten live session has no snapshot to keep or revalidate.
       if (cache.get(url) === entry && !pending.detached && !data.unpersisted) {
         entry.data = data; entry.etag = response.headers.get("etag") ?? undefined;
         entry.bytes = (delta ? entry.bytes : 0) + text.length * 3;
         entry.view = undefined; entry.viewBytes = 0;
         deleted.delete(prefixOf(url));
+        save(url, entry);
         trim();
       }
       return data;
@@ -185,6 +220,7 @@ export function createHistoryClientCache(
     /** The content itself is gone (deleted, or rewound): nothing old may be shown again. */
     forget(sessionId: string) {
       clear(sessionPrefix(sessionId));
+      disk?.remove(sessionPrefix(sessionId));
       deleted.add(sessionPrefix(sessionId));
     },
     /** Keep what a conversation shows when it is left, including messages its snapshot does not have yet. */
@@ -194,12 +230,16 @@ export function createHistoryClientCache(
       const known = new Set(entry.data?.context.messages);
       const added = view.context.messages.filter((message) => !known.has(message));
       const unchanged = added.length === 0 && view.context.messages.length === known.size;
+      const hadView = Boolean(entry.view);
       entry.view = unchanged ? undefined : view;
       entry.viewBytes = unchanged ? 0 : JSON.stringify(added).length * 3;
       if (!entry.view && !entry.data) return;
       touch(url, entry);
+      if (entry.view || hadView) save(url, entry);
       trim();
     },
+    /** Put what this tab holds on disk, after the disk cache has been turned on. */
+    persist() { for (const [key, entry] of cache) save(key, entry); },
     /** A conversation on screen is waiting for the network. */
     busy(): boolean {
       for (const pending of inFlight) if (pending.waiters > 0) return true;
@@ -207,8 +247,11 @@ export function createHistoryClientCache(
     },
     load(url: string, options: HistoryLoadOptions = {}): Promise<SessionData> {
       const previous = cache.get(url);
-      if (!options.background && !previous?.data && !previous?.view) preemptUnwanted(previous);
-      if (previous?.pending) { touch(url, previous); return join(previous.pending, options); }
+      if (previous?.pending) {
+        if (!options.background && !previous.data && !previous.view) preemptUnwanted(previous);
+        touch(url, previous);
+        return join(previous.pending, options);
+      }
       const entry: Entry = previous ?? { bytes: 0, viewBytes: 0 };
       touch(url, entry);
       const pending: Pending = {
@@ -229,7 +272,7 @@ export function createHistoryClientCache(
     },
   };
 }
-export const historyClientCache = createHistoryClientCache();
+export const historyClientCache = createHistoryClientCache(undefined, undefined, undefined, undefined, historyDisk);
 export function historyUrl(id: string, extra: Record<string, string> = {}): string {
   return `/api/sessions/${encodeURIComponent(id)}?${new URLSearchParams({ window: "1", deferThinking: "1", ...extra })}`;
 }

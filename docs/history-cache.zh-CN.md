@@ -12,9 +12,13 @@
 - 思考内容仍在思考块展开时单独读取（思考块本身默认折叠）。工具输出、图片、长文本随所在的轮一起完整返回。
 - 统计携带未加载前缀的汇总，因此显示的是当前分支完整历史统计，不把一页消息数误报为总数。上下文容量仍读取原生接口，绝不从分页内容推算。
 
-## 两层内存缓存
+## 三层缓存
 
-- 浏览器：当前标签页内存，最多 48 个快照和约 64 MiB 估算预算（始终保留最近一个）；不写 localStorage 或 IndexedDB，刷新页面后清空。打开对话时先显示已知内容，同时重新校验；相同的并发请求合并。
+- 浏览器：当前标签页内存，最多 48 个快照和约 64 MiB 估算预算（始终保留最近一个）；刷新页面后清空，由下面的磁盘缓存补上。打开对话时先显示已知内容，同时重新校验；相同的并发请求合并。
+- 浏览器磁盘（IndexedDB，设置中“在此浏览器保存对话缓存”，默认开启，只影响当前浏览器）：保存侧栏会话列表，以及内存缓存写入的对话快照、校验信息和离开时的显示内容。刷新后先显示它们，再用同一套 ETag/增量请求向服务器校验；最多 150 个对话、约 240 MiB 估算预算，超出时删除最久未用的，单个超过约 48 MiB 的不保存。任何读写失败或超时只是退回网络读取，不影响使用。不保存运行状态、审批、队列、凭据和只是预览的分支。
+  - 删除时机：关闭开关立即清空；退出登录、登录失效（带 `X-OMP-Web-Auth` 的 401）清空并停止本页写入，登录页确认未登录时再清一次（覆盖在其他设备上被撤销登录的情况；登录页请求失败时不清）。删除对话、回退、404 删除对应记录；收到新的会话列表时删除服务器已不存在的对话（最近 10 分钟用过的除外，列表有延迟）。
+  - 格式版本：`HISTORY_FORMAT`（`lib/history-turns.ts`）同时进入 ETag、增量游标和磁盘记录。改动消息转换、窗口规则或响应结构时必须加一，否则浏览器会把部署前的旧内容与新增量拼在一起。
+  - 置顶信息随列表保存只用于先行显示，修订号低于任何服务器值，服务器返回前不可操作。
 - 服务端：只读文件解析快照，最多 16 个文件、约 64 MiB 估算预算。每次用设备、inode、大小、mtime 和 ctime 校验文件身份；追加、替换、改名或删除后不沿用旧版本。
 - HTTP：使用 ETag 条件请求，未改变时返回 304、无正文。`private, no-store` 禁止共享/磁盘 HTTP 缓存，条件请求由页面自己的内存缓存管理。认证和 Origin 检查在 304 判断前执行。
 
@@ -45,6 +49,6 @@
 
 浏览器使用独立合成历史目录，模拟 150 ms 延迟、128 KiB/s 下载。初次打开另一个长会话约 2 秒，切回已有缓存的会话约 0.1 秒；具体值以发布目录的 `history-browser-result.json` 为准，不代表用户真实 VPN 的保证值。验证没有读取用户聊天正文。
 
-首读仍需解析完整文件，特别巨大的历史或高度分叉的导航树仍有开销；缓存采用有界估算而非无限常驻。浏览器刷新会清掉内存缓存，首次打开主要依赖按轮窗口减量和预取；刷新后的页面、会话列表和当前对话仍需网络。单轮特别大（例如大量工具输出或图片）时，打开或展开这一轮会相应变慢——这是不拆分轮次的代价。
+首读仍需解析完整文件，特别巨大的历史或高度分叉的导航树仍有开销；缓存采用有界估算而非无限常驻。首次打开主要依赖按轮窗口减量和预取；刷新后会话列表和保存过的对话由磁盘缓存先显示，但页面本身（HTML）仍需从服务器取得。单轮特别大（例如大量工具输出或图片）时，打开或展开这一轮会相应变慢——这是不拆分轮次的代价。
 
-实现及回归：`lib/session-file-cache.ts`、`lib/history-turns.ts`、`lib/history-page.ts`、`lib/history-delta.ts`、`lib/history-client-cache.ts`、`lib/history-prefetch.ts`、`components/HistoryLoadState.tsx`、`components/HistoryTurnFold.tsx`、`lib/history-cache.test.mjs`、`lib/history-prefetch.test.mjs`。
+实现及回归：`lib/session-file-cache.ts`、`lib/history-turns.ts`、`lib/history-page.ts`、`lib/history-delta.ts`、`lib/history-client-cache.ts`、`lib/history-disk-cache.ts`、`lib/history-disk-preference.ts`、`lib/history-prefetch.ts`、`components/HistoryLoadState.tsx`、`components/HistoryTurnFold.tsx`、`lib/history-cache.test.mjs`、`lib/history-disk-cache.test.mjs`、`lib/history-prefetch.test.mjs`。
