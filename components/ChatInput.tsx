@@ -6,10 +6,13 @@ import { clearDraft, clearDraftIfUnchanged, getDraft, prependDraftMessage, setDr
 import { chatRuntimeCommand, supportsExtendedChat, type AgentEngine } from "@/lib/engine";
 import { slashArgumentCompletions, type SlashArgumentCompletion } from "@/lib/slash-command-arguments";
 import {
-  MAX_ATTACHED_IMAGE_BYTES,
   MAX_ATTACHED_IMAGES,
+  MAX_SOURCE_IMAGE_BYTES,
   isBase64ImageWithinLimits,
+  nextImageByteLimit,
+  totalImageBytes,
 } from "@/lib/image-attachments";
+import { detectImageType, prepareImage } from "@/lib/image-prepare";
 import {
   buildEntriesFromFiles, buildAtInsertText, extractAtQuery, filterFileEntries,
   type AtQueryMatch, type FileIndexEntry,
@@ -402,7 +405,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   cwd,
   permissionMode, permissionModes, onPermissionModeChange,
 }: Props, ref) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const isMobile = useIsMobile();
   const [value, setValue] = useState(() => (draftKey ? getDraft(draftKey)?.value ?? "" : ""));
   const { chip: todoListChip, attach: attachTodoList } = useTodoListAttachment(value);
@@ -435,6 +438,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     return () => { composerMountedRef.current = false; };
   }, []);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
   const trimmedValue = value.trimStart();
   const bashMode = attachedImages.length === 0 && attachedFiles.length === 0 && trimmedValue.startsWith("!");
   const bashExcluded = bashMode && trimmedValue.startsWith("!!");
@@ -590,6 +594,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   useEffect(() => {
     setAttachmentBusy(false);
     setAttachmentError(null);
+    setAttachmentNotice(null);
     return () => {
       attachmentJobRef.current?.abort();
       attachmentJobRef.current = null;
@@ -597,7 +602,8 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   }, [draftKey, cwd]);
 
   // Files stay as independent cards; only the native prompt carries their disk metadata.
-  // They can still be queued as text. Images keep their existing native attachment lifecycle.
+  // They can still be queued as text. Images are native attachments, converted and shrunk as needed;
+  // one this browser cannot decode becomes a file card, and the composer says so.
   const processFiles = useCallback(async (files: File[]) => {
     if (!files.length) return;
     if (attachmentJobRef.current) {
@@ -608,42 +614,55 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     attachmentJobRef.current = job;
     setAttachmentBusy(true);
     setAttachmentError(null);
+    setAttachmentNotice(null);
     try {
-      const oversized = files.find((file) => file.size > MAX_UPLOAD_FILE_BYTES);
-      if (oversized) throw new Error(t("chat.uploadTooLarge", { name: oversized.name }));
-      if (files.reduce((total, file) => total + file.size, 0) > MAX_UPLOAD_TOTAL_BYTES) {
-        throw new Error(t("chat.uploadTotalTooLarge"));
-      }
-
-      // Native image attachments stay in the conversation, never in the project.
-      const imageFiles: File[] = [];
+      const images: Array<{ file: File; type: string }> = [];
       const uploadFiles: File[] = [];
       for (const file of files) {
-        if (/^image\/(png|jpeg|gif|webp)$/.test(file.type)
-          && file.size > 0 && file.size <= MAX_ATTACHED_IMAGE_BYTES
-          && attachedImagesRef.current.length + imageFiles.length < MAX_ATTACHED_IMAGES) {
-          imageFiles.push(file);
-        } else if (file.type.startsWith("image/")) {
-          // Do not silently turn unsupported/oversized images into project files.
-          throw new Error(locale === "zh-CN" ? "图片格式、大小或数量超出附件限制；未保存到项目目录。" : "Image format, size or count exceeds attachment limits; nothing was saved to the project.");
+        const type = await detectImageType(file).catch(() => {
+          throw new Error(t("chat.fileReadFailed", { name: file.name }));
+        });
+        if (type) images.push({ file, type });
+        else uploadFiles.push(file);
+      }
+      const assertUploadable = () => {
+        const oversized = uploadFiles.find((file) => file.size > MAX_UPLOAD_FILE_BYTES);
+        if (oversized) throw new Error(t("chat.uploadTooLarge", { name: oversized.name }));
+        if (uploadFiles.reduce((total, file) => total + file.size, 0) > MAX_UPLOAD_TOTAL_BYTES) {
+          throw new Error(t("chat.uploadTotalTooLarge"));
+        }
+      };
+      if (uploadFiles.length && !cwd) throw new Error(t("chat.uploadNeedsDirectory"));
+      assertUploadable();
+      if (attachedImagesRef.current.length + images.length > MAX_ATTACHED_IMAGES) {
+        throw new Error(t("chat.imagesTooMany", { max: MAX_ATTACHED_IMAGES }));
+      }
+      const oversizedImage = images.find(({ file }) => file.size > MAX_SOURCE_IMAGE_BYTES);
+      if (oversizedImage) {
+        throw new Error(t("chat.imageTooLarge", { name: oversizedImage.file.name, max: MAX_SOURCE_IMAGE_BYTES / (1024 * 1024) }));
+      }
+
+      const newImages: AttachedImage[] = [];
+      const undecodable: string[] = [];
+      // One at a time: a decoded photo can take over 100MB of memory.
+      for (const [index, { file, type }] of images.entries()) {
+        const limit = nextImageByteLimit(totalImageBytes([...attachedImagesRef.current, ...newImages]), images.length - index);
+        if (limit === null) throw new Error(t("chat.imagesTotalTooLarge"));
+        const prepared = await prepareImage(file, type, limit).catch(() => {
+          throw new Error(t("chat.fileReadFailed", { name: file.name }));
+        });
+        if (job.signal.aborted) return;
+        if (prepared) {
+          newImages.push(draftImageToAttachedImage(prepared));
         } else {
+          undecodable.push(file.name);
           uploadFiles.push(file);
         }
       }
-      if (uploadFiles.length && !cwd) throw new Error(t("chat.uploadNeedsDirectory"));
-
-      const newImages = await Promise.all(imageFiles.map((file) => (
-        new Promise<AttachedImage>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => {
-            const previewUrl = String(reader.result);
-            resolve({ data: previewUrl.split(",")[1], mimeType: file.type, previewUrl });
-          };
-          reader.onerror = () => reject(new Error(t("chat.fileReadFailed", { name: file.name })));
-          reader.onabort = () => reject(new Error(t("chat.fileReadFailed", { name: file.name })));
-          reader.readAsDataURL(file);
-        })
-      )));
+      if (undecodable.length) {
+        if (!cwd) throw new Error(t("chat.imageUnsupported", { names: undecodable.join(", ") }));
+        assertUploadable();
+      }
       if (job.signal.aborted) return;
       if (newImages.length) {
         editRevisionRef.current++;
@@ -673,6 +692,8 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
           setFileIndex(null);
           fileIndexMetaRef.current = null;
           textareaRef.current?.focus();
+          const asFiles = undecodable.filter((name) => files.some((file) => file.name === name));
+          if (asFiles.length) setAttachmentNotice(t("chat.imageAsFile", { names: asFiles.join(", ") }));
         }
         if (result.errors?.length) {
           setAttachmentError(result.errors.map(({ name, error }) => `${name}: ${error}`).join("\n"));
@@ -694,12 +715,13 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
         setAttachmentBusy(false);
       }
     }
-  }, [cwd, t, locale, replaceAttachedFiles]);
+  }, [cwd, t, replaceAttachedFiles]);
 
   const removeFile = useCallback((index: number) => {
     editRevisionRef.current++;
     replaceAttachedFiles(attachedFilesRef.current.filter((_, i) => i !== index));
     setAttachmentError(null);
+    setAttachmentNotice(null);
   }, [replaceAttachedFiles]);
 
   const removeImage = useCallback((index: number) => {
@@ -723,6 +745,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     setValue("");
     setDraftNotice(undefined);
     setAttachmentError(null);
+    setAttachmentNotice(null);
     setAtQuery(null);
     setHistoryMenuOpen(false);
     if (draftKey) clearDraft(draftKey);
@@ -1581,6 +1604,9 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
         )}
         {attachmentError && (
           <ModelNoticeBanner tone="error" title={t("chat.attachmentError")} body={attachmentError} />
+        )}
+        {attachmentNotice && (
+          <ModelNoticeBanner tone="warning" title={t("chat.attachmentNotice")} body={attachmentNotice} />
         )}
         {isStreaming && attachedImages.length > 0 && (
           <div role="status" aria-live="polite" style={{ marginBottom: 8, fontSize: 12, color: "var(--text-muted)" }}>

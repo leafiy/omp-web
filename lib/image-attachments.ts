@@ -1,9 +1,51 @@
+/** Formats every engine accepts inline; the composer converts anything else (`lib/image-prepare.ts`). */
+export const NATIVE_IMAGE_MIME_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+/** Server-side hard caps for one message. The composer already sends less. */
 export const MAX_ATTACHED_IMAGE_BYTES = 10 * 1024 * 1024;
-export const MAX_ATTACHED_IMAGES = 10;
+export const MAX_ATTACHED_IMAGES = 20;
+// 24MB as base64: below the 32MB model request and 64MB engine transport limits.
+export const MAX_ATTACHED_IMAGES_TOTAL_BYTES = 18 * 1024 * 1024;
+
+/** Largest image the composer reads from disk; it is shrunk before sending. */
+export const MAX_SOURCE_IMAGE_BYTES = 50 * 1024 * 1024;
+// 5MB as base64, the per-image model limit. Larger images are re-encoded.
+const MAX_SENT_IMAGE_BYTES = 3.75 * 1024 * 1024;
+const MIN_SENT_IMAGE_BYTES = 256 * 1024;
 
 export interface Base64ImageAttachment {
   data: string;
   mimeType: string;
+}
+
+/**
+ * Byte limit for the next image when `usedBytes` are already attached and
+ * `imagesLeft` (including this one) remain to be added. Null: the message is full.
+ * Dividing by at least four keeps room for images added one at a time.
+ */
+export function nextImageByteLimit(usedBytes: number, imagesLeft: number): number | null {
+  const share = Math.floor((MAX_ATTACHED_IMAGES_TOTAL_BYTES - usedBytes) / Math.max(imagesLeft, 4));
+  return share < MIN_SENT_IMAGE_BYTES ? null : Math.min(share, MAX_SENT_IMAGE_BYTES);
+}
+
+/** The real format from the leading bytes (at least 32); browsers only guess from the file name. */
+export function sniffImageType(head: Uint8Array): string | null {
+  const at = (offset: number, ...bytes: number[]) => bytes.every((byte, index) => head[offset + index] === byte);
+  const text = (offset: number, value: string) => at(offset, ...Array.from(value, (char) => char.charCodeAt(0)));
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
+  if (at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (text(0, "GIF87a") || text(0, "GIF89a")) return "image/gif";
+  if (text(0, "RIFF") && text(8, "WEBP")) return "image/webp";
+  // "BM" alone also starts ordinary text; require a known DIB header size as well.
+  if (text(0, "BM") && at(15, 0, 0, 0) && [12, 40, 52, 56, 64, 108, 124].includes(head[14])) return "image/bmp";
+  if (at(0, 0x49, 0x49, 0x2a, 0) || at(0, 0x4d, 0x4d, 0, 0x2a)) return "image/tiff";
+  if (at(0, 0, 0, 0, 0x0c, 0x4a, 0x58, 0x4c, 0x20, 0x0d, 0x0a, 0x87, 0x0a)) return "image/jxl";
+  if (text(4, "ftyp")) {
+    const brand = String.fromCharCode(...head.subarray(8, 12));
+    if (brand === "avif" || brand === "avis") return "image/avif";
+    if (["heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1", "heif"].includes(brand)) return "image/heic";
+  }
+  return null;
 }
 
 function isBase64DataChar(code: number): boolean {
@@ -25,6 +67,15 @@ export function getBase64DecodedByteLength(data: string): number | null {
     if (data[index] !== "=") return null;
   }
   return (data.length / 4) * 3 - padding;
+}
+
+/** Decoded size of well-formed base64, without scanning it. */
+function base64ByteLength(data: string): number {
+  return (data.length / 4) * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
+}
+
+export function totalImageBytes(images: readonly Base64ImageAttachment[]): number {
+  return images.reduce((total, image) => total + base64ByteLength(image.data), 0);
 }
 
 export function isBase64ImageWithinLimits(value: unknown): value is Base64ImageAttachment {
@@ -51,6 +102,9 @@ export function validateAgentImages(value: unknown): string | null {
     if (!isBase64ImageWithinLimits(image)) {
       return `Each image must be valid base64 image data of ${MAX_ATTACHED_IMAGE_BYTES / (1024 * 1024)}MB or smaller`;
     }
+  }
+  if (totalImageBytes(value) > MAX_ATTACHED_IMAGES_TOTAL_BYTES) {
+    return `A message's images must total ${MAX_ATTACHED_IMAGES_TOTAL_BYTES / (1024 * 1024)}MB or less`;
   }
   return null;
 }

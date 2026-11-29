@@ -22,6 +22,12 @@ const nextConfig: NextConfig = {
     "@earendil-works/pi-tui",
   ],
   allowedDevOrigins: ['192.168.*.*'],
+  experimental: {
+    // proxy.ts clones every request body, and anything past this limit (10MB by
+    // default) is silently cut off. Covers MAX_UPLOAD_REQUEST_BYTES and a prompt
+    // full of images; a literal because this file is published without lib/.
+    proxyClientMaxBodySize: 101 * 1024 * 1024,
+  },
   async headers() {
     return [
       {

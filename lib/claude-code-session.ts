@@ -19,7 +19,7 @@ import { claudeSlashCommands, claudeSlashCommandRestriction } from "./claude-cod
 import { ClaudeWebTranscript } from "./claude-code-store";
 import { forgetClaudeNativeTitle, readClaudeNativeTitle } from "./claude-native-title";
 import { readClaudeModels, readClaudeModelSettings, claudeEffortLevels, isClaudeEffort, type ClaudeModelSettings } from "./claude-models";
-import { validateAgentImages, type Base64ImageAttachment } from "./image-attachments";
+import { NATIVE_IMAGE_MIME_TYPES, validateAgentImages, type Base64ImageAttachment } from "./image-attachments";
 import { questionDisplay } from "./question-dialog";
 import type { AgentMessage, ExtensionUiRequest, UserMessage } from "./types";
 
@@ -925,8 +925,7 @@ export class ClaudeCodeSession {
         const imageError = validateAgentImages(command.images);
         if (imageError) throw new Error(imageError);
         const images = (command.images ?? []) as Base64ImageAttachment[];
-        const allowed = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-        if (images.some((i) => !allowed.has(i.mimeType))) throw new Error("Claude supports PNG, JPEG, GIF and WebP attachments");
+        if (images.some((i) => !NATIVE_IMAGE_MIME_TYPES.includes(i.mimeType))) throw new Error("Claude supports PNG, JPEG, GIF and WebP attachments");
         const content: UserMessage["content"] = [
           { type: "text", text: command.message },
           ...images.map((i) => ({ type: "image" as const, source: { type: "base64" as const, data: i.data, media_type: i.mimeType } })),

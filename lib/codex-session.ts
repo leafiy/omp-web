@@ -10,7 +10,7 @@ import { generateCodexSessionTitle } from "./codex-session-title";
 import { AgentTasks } from "./agent-tasks";
 import { codexTaskTranscript } from "./agent-task-messages";
 import { WebSessionTranscript } from "./web-session-transcript";
-import { validateAgentImages, type Base64ImageAttachment } from "./image-attachments";
+import { NATIVE_IMAGE_MIME_TYPES, validateAgentImages, type Base64ImageAttachment } from "./image-attachments";
 import { codexContextUsage } from "./context-usage";
 import { questionDisplay } from "./question-dialog";
 import type { ContextUsage } from "./pi-types";
@@ -366,7 +366,7 @@ export class CodexSession {
         if (command.message.trimStart().startsWith("/")) throw new Error("Native Codex slash commands are not enabled in this web adapter");
         const imageError = validateAgentImages(command.images); if (imageError) throw new Error(imageError);
         const images = (command.images || []) as Base64ImageAttachment[];
-        if (images.some((i) => !["image/png", "image/jpeg", "image/gif", "image/webp"].includes(i.mimeType))) throw new Error("Unsupported Codex image type");
+        if (images.some((i) => !NATIVE_IMAGE_MIME_TYPES.includes(i.mimeType))) throw new Error("Unsupported Codex image type");
         const message: UserMessage = { role: "user", timestamp: Date.now(), content: [{ type: "text", text: command.message }, ...images.map((i) => ({ type: "image" as const, source: { type: "base64" as const, data: i.data, media_type: i.mimeType } }))] };
         this.transcript!.append(message); this.projector.reset(this.model); this.answered.clear(); this.resolvedRequests.clear();
         this.busy = true; this.startingTurn = true; this.stopRequested = false;
