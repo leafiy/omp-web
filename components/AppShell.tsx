@@ -85,9 +85,12 @@ export function AppShell() {
       // Engine selection remains usable when browser storage is unavailable.
     }
   }, []);
+  // Q&A conversations are the Claude sessions of one server directory.
+  const [askCwd, setAskCwd] = useState<string | null>(null);
+  const askActive = askCwd !== null && (selectedSession?.cwd ?? newSessionCwd) === askCwd;
   const activeEngine = selectedSession
     ? selectedSession.engine ?? engineForSession(selectedSession.id)
-    : newSessionEngine;
+    : askActive ? "claude" : newSessionEngine;
   const [initialCwdStatus, setInitialCwdStatus] = useState<"idle" | "validating" | "ready" | "error">(
     () => initialNavigation.requestedCwd ? "validating" : "idle",
   );
@@ -111,6 +114,7 @@ export function AppShell() {
       const found: Partial<Record<AgentEngine, boolean>> = { omp: false, pi: false, claude: false, codex: false };
       for (const item of data.engines) { try { found[parseEngine(item.engine)] = item.installed === true; } catch { /* Unknown future engine. */ } }
       setInstalledEngines(found);
+      setAskCwd(typeof data.askDir === "string" ? data.askDir : null);
     }).catch(() => { /* Runtime startup still validates the executable. */ });
     return () => controller.abort();
   }, [modelsRefreshKey]);
@@ -327,10 +331,10 @@ export function AppShell() {
   );
   const activeCwd = selectedSession?.cwd || effectiveNewSessionCwd;
   useEffect(() => {
-    if (selectedSession || !activeCwd) return;
+    if (selectedSession || !activeCwd || activeCwd === askCwd) return;
     const remembered = preferredEngine(activeCwd);
     if (remembered) setNewSessionEngine(remembered);
-  }, [activeCwd, selectedSession]);
+  }, [activeCwd, askCwd, selectedSession]);
   // Project of the open chat; switching projects closes project-scoped file tabs.
   const activeProjectRootRef = useRef<string | null>(null);
 
@@ -433,9 +437,12 @@ export function AppShell() {
 
   const handleNewSession = useCallback((_sessionId: string, cwd: string, engine?: AgentEngine) => {
     const chosenEngine = engine ?? preferredEngine(cwd) ?? newSessionEngine;
-    setNewSessionEngine(chosenEngine);
-    rememberChatChoice(cwd, chosenEngine);
-    try { localStorage.setItem("omp-web:new-chat-engine", chosenEngine); } catch {}
+    // A Q&A chat leaves the engine chosen for ordinary chats alone.
+    if (cwd !== askCwd) {
+      setNewSessionEngine(chosenEngine);
+      rememberChatChoice(cwd, chosenEngine);
+      try { localStorage.setItem("omp-web:new-chat-engine", chosenEngine); } catch {}
+    }
     syncActiveProject(cwd);
     setSelectedSession(null);
     setProjectTrustSaved(false);
@@ -447,17 +454,23 @@ export function AppShell() {
     setActiveTopPanel(null);
     if (isMobile) setSidebarOpen(false);
     replaceUrl(`?cwd=${encodeURIComponent(cwd)}`);
-  }, [isMobile, syncActiveProject, newSessionEngine]);
+  }, [askCwd, isMobile, syncActiveProject, newSessionEngine]);
 
   const handleEngineChange = useCallback((engine: AgentEngine) => {
-    if (engine === activeEngine || installedEngines[engine] !== true) return;
+    if ((engine === activeEngine && !askActive) || installedEngines[engine] !== true) return;
     setNewSessionEngine(engine);
     try { localStorage.setItem("omp-web:new-chat-engine", engine); } catch {}
-    const cwd = selectedSession?.cwd ?? newSessionCwd ?? activeCwd;
+    // Leaving Q&A mode means leaving its directory.
+    const cwd = askActive ? DEFAULT_NEW_SESSION_CWD : selectedSession?.cwd ?? newSessionCwd ?? activeCwd;
     if (cwd) {
       handleNewSession("", cwd, engine);
     }
-  }, [activeEngine, installedEngines, selectedSession?.cwd, newSessionCwd, activeCwd, handleNewSession]);
+  }, [activeEngine, askActive, installedEngines, selectedSession?.cwd, newSessionCwd, activeCwd, handleNewSession]);
+
+  const handleAskMode = useCallback(() => {
+    if (!askCwd || askActive || installedEngines.claude !== true) return;
+    handleNewSession("", askCwd, "claude");
+  }, [askActive, askCwd, handleNewSession, installedEngines.claude]);
 
   const handleNewChat = useCallback((cwd: string, engine: AgentEngine) => {
     handleNewSession("", cwd, engine);
@@ -911,20 +924,21 @@ export function AppShell() {
             data-chat-engine
             aria-label={locale === "zh-CN" ? "聊天引擎" : "Chat engine"}
             title={locale === "zh-CN" ? "切换引擎会新建聊天" : "Switching engine starts a new chat"}
-            value={activeEngine}
-            onChange={(event) => handleEngineChange(parseEngine(event.target.value))}
+            value={askActive ? "ask" : activeEngine}
+            onChange={(event) => { if (event.target.value === "ask") handleAskMode(); else handleEngineChange(parseEngine(event.target.value)); }}
             style={{ flex: compactTopBar ? "1 1 0" : undefined, flexShrink: 1, minWidth: compactTopBar ? 0 : 70, maxWidth: compactTopBar ? 160 : 190, height: compactTopBar ? 32 : 28, margin: "0 6px", padding: "0 4px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 12 }}
           >
             {(["omp", "pi", "claude", "codex"] as AgentEngine[]).map(value => <option key={value} value={value} disabled={installedEngines[value] !== true}>
               {engineLabel(value)}{installedEngines[value] === false ? (locale === "zh-CN" ? "（未安装）" : " (not installed)") : installedEngines[value] !== true ? (locale === "zh-CN" ? "（检测中）" : " (checking)") : ""}
             </option>)}
+            <option value="ask" disabled={!askCwd || installedEngines.claude !== true}>{locale === "zh-CN" ? "问答 (Claude)" : "Q&A (Claude)"}</option>
           </select>
           <ThemePicker compact={compactTopBar} onOpen={() => setActiveTopPanel(null)} />
           <LanguagePicker compact={compactTopBar} onOpen={() => setActiveTopPanel(null)} />
           {compactTopBar && showChat && <MobileToolbarMenu label={translate("toolbar.more")} onOpen={() => setActiveTopPanel(null)} items={[
             { key: "history", label: translate("history.full"), disabled: !selectedSession || !supportsHtmlExport(activeEngine), onSelect: handleViewFullHistory },
             { key: "system", label: translate("system.prompt"), onSelect: () => toggleTopPanel("system") },
-            ...(activeEngine === "claude" && selectedSession ? [{ key: "mcp", label: translate("mcp.title"), onSelect: () => toggleTopPanel("mcp") }] : []),
+            ...(activeEngine === "claude" && !askActive && selectedSession ? [{ key: "mcp", label: translate("mcp.title"), onSelect: () => toggleTopPanel("mcp") }] : []),
             ...(sessionStats || contextUsage ? [{ key: "session", label: `${translate("session.title")}${contextUsage?.contextWindow ? ` · ${Math.round(contextUsage.contextWindow / 1000)}k` : ""}`, onSelect: () => toggleTopPanel("session") }] : []),
             ...(activeEngine === "omp" ? [{ key: "branches", label: translate("i18n.branches"), onSelect: () => toggleTopPanel("branches") }] : []),
             ...(projectTrust?.requiresTrust && !projectTrust.trusted ? [{ key: "trust", label: translate("trust.resourcesNotLoaded"), onSelect: () => { setProjectTrustError(null); setProjectTrustDialogOpen(true); } }] : []),
@@ -1069,7 +1083,7 @@ export function AppShell() {
                 </svg>
                  {!isMobile && <span>{translate("system.label")}</span>}
               </button>
-              {activeEngine === "claude" && selectedSession && (
+              {activeEngine === "claude" && !askActive && selectedSession && (
                 <button
                   onClick={() => toggleTopPanel("mcp")}
                   title={translate("mcp.title")}
@@ -1245,7 +1259,7 @@ export function AppShell() {
                   )}
                 </div>
               )}
-              {activeTopPanel === "mcp" && activeEngine === "claude" && selectedSession && (
+              {activeTopPanel === "mcp" && activeEngine === "claude" && !askActive && selectedSession && (
                 <ClaudeMcpPanel sessionId={selectedSession.id} />
               )}
               {activeTopPanel === "session" && (
@@ -1421,6 +1435,7 @@ export function AppShell() {
               session={selectedSession}
               newSessionCwd={effectiveNewSessionCwd}
               engine={activeEngine}
+              ask={askActive}
               onNewSession={handleNewChat}
               onAgentEnd={handleAgentEnd}
               onSessionCreated={handleSessionCreated}

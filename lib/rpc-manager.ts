@@ -9,6 +9,7 @@ import { ompEventNotice } from "./omp-rpc-events";
 import { AgentTasks } from "./agent-tasks";
 import { taskTranscript } from "./agent-task-messages";
 import { ClaudeCodeSession } from "./claude-code-session";
+import { isAskCwd } from "./claude-ask";
 import { CodexSession } from "./codex-session";
 import { FollowUpSession } from "./follow-up-session";
 import { validateAgentImages } from "./image-attachments";
@@ -698,6 +699,7 @@ export async function startRpcSession(
   if (sessionFile && header?.id !== nativeSessionId(sessionId)) throw new Error("Session file identity does not match the requested session");
   const sessionCwd = sessionFile ? header!.cwd : cwd;
   if (!sessionCwd) throw new Error(`cwd is required for a new ${engine} session`);
+  if (engine !== "claude" && isAskCwd(sessionCwd)) throw new Error("The Q&A directory only runs Claude Code. Choose another directory for this engine.");
   const startingCwds = globalThis.__ompWebStartingCwds ??= new Map();
   const cwdKey = normalizeCwd(sessionCwd);
   startingCwds.set(cwdKey, (startingCwds.get(cwdKey) ?? 0) + 1);

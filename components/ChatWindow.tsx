@@ -32,6 +32,8 @@ interface Props {
   session: SessionInfo | null;
   newSessionCwd: string | null;
   engine: AgentEngine;
+  /** Q&A mode: a Claude chat without coding configuration, in its own directory. */
+  ask?: boolean;
   onNewSession?: (cwd: string, engine: AgentEngine) => void;
   onAgentEnd?: () => void;
   onSessionCreated?: (session: SessionInfo) => void;
@@ -174,10 +176,10 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, children, t }: { mes
   );
 }
 
-export function ChatWindow({ session, newSessionCwd, engine: newChatEngine, onNewSession, onAgentEnd, onSessionCreated, onSessionForked, onSessionNameChange, modelsRefreshKey, chatInputRef: externalChatInputRef, onBranchDataChange, onSystemPromptChange, onSessionStatsChange, onSessionStatsPanelOpen, onContextUsageChange, onOpenFile, onOpenTask }: Props) {
+export function ChatWindow({ session, newSessionCwd, engine: newChatEngine, ask = false, onNewSession, onAgentEnd, onSessionCreated, onSessionForked, onSessionNameChange, modelsRefreshKey, chatInputRef: externalChatInputRef, onBranchDataChange, onSystemPromptChange, onSessionStatsChange, onSessionStatsPanelOpen, onContextUsageChange, onOpenFile, onOpenTask }: Props) {
   const { t, locale } = useI18n();
   const engine = session ? session.engine ?? engineForSession(session.id) : newChatEngine;
-  const engineLabel = getEngineLabel(engine);
+  const engineLabel = ask ? (locale === "zh-CN" ? "问答" : "Q&A") : getEngineLabel(engine);
   const localChatInputRef = useRef<ChatInputHandle | null>(null);
   const chatInputRef = externalChatInputRef ?? localChatInputRef;
   const { soundEnabled, onSoundToggle, playDoneSound, unlockAudio } = useAudio();
@@ -423,9 +425,9 @@ export function ChatWindow({ session, newSessionCwd, engine: newChatEngine, onNe
       modelScopeWarnings={modelScopeWarnings}
       onModelChange={handleModelChange}
       onCompact={supportsExtendedChat(engine) && (session || isNew) ? handleCompact : isClaude && session ? compactClaude : undefined}
-      permissionMode={isClaude ? permissionMode : null}
-      permissionModes={isClaude ? permissionModes : undefined}
-      onPermissionModeChange={isClaude && (session || isNew) ? handlePermissionModeChange : undefined}
+      permissionMode={isClaude && !ask ? permissionMode : null}
+      permissionModes={isClaude && !ask ? permissionModes : undefined}
+      onPermissionModeChange={isClaude && !ask && (session || isNew) ? handlePermissionModeChange : undefined}
       onAbortCompaction={engine === "omp" ? handleAbortCompaction : undefined}
       isCompacting={isCompacting}
       compactError={compactError}
@@ -540,12 +542,13 @@ export function ChatWindow({ session, newSessionCwd, engine: newChatEngine, onNe
                 </span>
               </div>
             </div>
-            {newSessionCwd && onNewSession && (
+            {newSessionCwd && onNewSession && !ask && (
               <div style={{ margin: "0 16px 12px", display: "flex", minWidth: 0 }}>
                 <NewSessionDirectoryPicker cwd={newSessionCwd} onChange={handleNewSessionCwdChange} />
               </div>
             )}
-            {engine === "claude" && <p style={{ margin: "0 16px 10px", fontSize: 12, lineHeight: 1.5, color: "var(--text-dim)" }}>{locale === "zh-CN" ? "直接使用本机 Claude Code 的登录和配置。需要你授权时会弹出确认。" : "Uses this machine's native Claude Code login and configuration. Approval prompts appear when needed."}</p>}
+            {ask && <p style={{ margin: "0 16px 10px", fontSize: 12, lineHeight: 1.5, color: "var(--text-dim)" }}>{locale === "zh-CN" ? "通用问答。不读取 CLAUDE.md、记忆、技能、MCP 和编程提示词；可以联网，可以读取你上传的文件。" : "General questions. No CLAUDE.md, memory, skills, MCP or coding prompt; it can search the web and read files you upload."}</p>}
+            {engine === "claude" && !ask && <p style={{ margin: "0 16px 10px", fontSize: 12, lineHeight: 1.5, color: "var(--text-dim)" }}>{locale === "zh-CN" ? "直接使用本机 Claude Code 的登录和配置。需要你授权时会弹出确认。" : "Uses this machine's native Claude Code login and configuration. Approval prompts appear when needed."}</p>}
             {engine === "codex" && <p style={{ margin: "0 16px 10px", fontSize: 12, lineHeight: 1.5, color: "var(--text-dim)" }}>{locale === "zh-CN" ? "直接使用本机 Codex CLI。需要你授权时会弹出确认。" : "Runs your local Codex CLI directly. Approval prompts appear when needed."}</p>}
             <NoticeShelf notices={notices} align="right" />
           </div>

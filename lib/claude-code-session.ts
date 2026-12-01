@@ -9,6 +9,7 @@ import { forgetContextUsage } from "./context-usage-cache";
 import type { AgentFrame, AgentProcessOptions } from "./agent-rpc-client";
 import { sessionKey } from "./engine";
 import { claudeChildEnvironment, getClaudeConfig } from "./claude-code-config";
+import { ASK_DEFAULT_EFFORT, ASK_DEFAULT_MODEL, askEnvironment, askQueryOptions, getAskPrompt, isAskCwd } from "./claude-ask";
 import { ClaudeEventProjector } from "./claude-code-events";
 import { AgentTasks } from "./agent-tasks";
 import { taskTranscript } from "./agent-task-messages";
@@ -77,6 +78,9 @@ export class ClaudeCodeSession {
   readonly engine = "claude" as const;
   readonly sessionId: string;
   readonly cwd: string;
+  /** Q&A mode: no coding configuration, tools or prompts. Follows from the immutable cwd. */
+  private readonly qaMode: boolean;
+  private askPrompt = "";
   private readonly input = new PromptInput();
   private readonly nativeId: string;
   private query?: Query;
@@ -155,6 +159,7 @@ export class ClaudeCodeSession {
     this.nativeId = options.nativeId ?? randomUUID();
     this.sessionId = sessionKey("claude", this.nativeId);
     this.cwd = options.cwd;
+    this.qaMode = isAskCwd(options.cwd);
   }
 
   get sessionFile(): string { return this.transcript?.path ?? ""; }
@@ -225,13 +230,15 @@ export class ClaudeCodeSession {
     try {
       const config = getClaudeConfig();
       if (this.options.initialModel && this.options.initialModel.provider !== "claude-code") throw new Error("Select a native Claude Code model");
-      const env = claudeChildEnvironment();
+      const env = this.qaMode ? askEnvironment(claudeChildEnvironment()) : claudeChildEnvironment();
+      if (this.qaMode) this.askPrompt = getAskPrompt();
       this.model = this.options.initialModel?.modelId || "";
       this.nativeEnvironment = env;
       this.nativeExecutable = config.executable;
       this.projector = new ClaudeEventProjector(this.model);
       if (this.options.sessionFile) this.transcript = new ClaudeWebTranscript(this.nativeId, this.cwd, this.options.sessionFile);
       this.model ||= this.transcript?.model ?? "";
+      if (this.qaMode) this.model ||= ASK_DEFAULT_MODEL;
       // An unanswered conversation rewind resumes at its native chain point.
       const resumeAt = this.options.catalogOnly ? undefined : this.transcript?.pendingResumeAt;
       const resume = Boolean(this.options.sessionFile && (resumeAt || this.transcript?.getMessages().some((m) => m.role === "user")));
@@ -239,7 +246,7 @@ export class ClaudeCodeSession {
       if (effort && effort !== "auto" && !isClaudeEffort(effort)) throw new Error("Invalid Claude effort level");
       // Only re-apply a mode the user chose in the web; otherwise Claude's settings decide.
       const savedMode = this.transcript?.permissionMode;
-      const permissionMode = !this.options.catalogOnly && isClaudeWebPermissionMode(savedMode) ? savedMode : undefined;
+      const permissionMode = !this.qaMode && !this.options.catalogOnly && isClaudeWebPermissionMode(savedMode) ? savedMode : undefined;
       const factory = this.createQuery ?? nativeClaudeQuery;
       this.query = factory({
         prompt: this.input,
@@ -249,8 +256,10 @@ export class ClaudeCodeSession {
           ...(isClaudeEffort(effort) ? { effort } : {}),
           ...(permissionMode ? { permissionMode } : {}),
           ...(this.options.catalogOnly ? {} : resume ? { resume: this.nativeId, ...(resumeAt ? { resumeSessionAt: resumeAt } : {}) } : { sessionId: this.nativeId }),
-          systemPrompt: { type: "preset", preset: "claude_code" },
-          settingSources: ["user", "project", "local"],
+          ...(this.qaMode ? askQueryOptions(this.askPrompt) : {
+            systemPrompt: { type: "preset" as const, preset: "claude_code" as const },
+            settingSources: ["user" as const, "project" as const, "local" as const],
+          }),
           includePartialMessages: true, persistSession: !this.options.catalogOnly,
           // Native checkpoints back Rewind's "restore code"; the CLI owns the backups.
           enableFileCheckpointing: !this.options.catalogOnly,
@@ -279,6 +288,12 @@ export class ClaudeCodeSession {
       if (this.closed) throw new Error(this.lastError || "Claude Code exited during initialization");
       if (effort === "auto") await this.query.applyFlagSettings({ effortLevel: null });
       await this.refreshModelSettings();
+      // Q&A mode reads no user settings, so its effort default is applied here when the model has it.
+      if (this.qaMode && !effort && this.effortControlAvailable && this.modelSettings?.effort !== ASK_DEFAULT_EFFORT
+        && claudeEffortLevels(await readClaudeModels(this.query), this.model).includes(ASK_DEFAULT_EFFORT)) {
+        await this.query.applyFlagSettings({ effortLevel: ASK_DEFAULT_EFFORT });
+        await this.refreshModelSettings();
+      }
       if (isClaudeEffort(effort) && !claudeEffortLevels(await readClaudeModels(this.query), this.model).includes(effort)) {
         throw new Error("Requested effort is not supported by the selected native Claude model");
       }
@@ -328,7 +343,7 @@ export class ClaudeCodeSession {
             cwd: this.cwd, env: this.nativeEnvironment, pathToClaudeCodeExecutable: this.nativeExecutable,
             model, abortController: controller, persistSession: false, maxTurns: 1, verbatimPrompts: true,
             tools: [], mcpServers: {}, strictMcpConfig: true, skills: [],
-            settingSources: ["user", "project", "local"],
+            settingSources: this.qaMode ? [] : ["user", "project", "local"],
             settings: { disableAllHooks: true, disableClaudeAiConnectors: true, disableBundledSkills: true },
             enableFileCheckpointing: false,
             canUseTool: async () => {
@@ -667,6 +682,8 @@ export class ClaudeCodeSession {
     const signal = context.signal;
     const deny: PermissionResult = { behavior: "deny", message: "Not approved in the web UI (denied, cancelled or timed out)." };
     if (this.options.catalogOnly) return deny;
+    // Q&A mode never asks: anything beyond search and uploaded attachments is refused.
+    if (this.qaMode) return { behavior: "deny", message: "Q&A mode has no access to this tool or file." };
     if (tool === "ExitPlanMode") {
       const plan = typeof input.plan === "string" && input.plan.trim() ? input.plan : "Claude Code did not include a plan.";
       const choice = await this.ask({ type: "extension_ui_request", id: randomUUID(), method: "select", title: `Claude Code: ready to leave plan mode?\n${plan.slice(0, 24_000)}`, options: [PLAN_ACCEPT_EDITS, PLAN_REVIEW_EDITS, PLAN_KEEP] }, signal, background);
@@ -728,7 +745,7 @@ export class ClaudeCodeSession {
           supportsSteering: this.steeringAvailable,
           permissionMode: this.permissionMode, permissionModes: CLAUDE_WEB_PERMISSION_MODES,
           queuedMessages: this.inputs.queued(), queuedItems: this.recallItems(), extensionStatuses: [], extensionWidgets: [],
-          systemPrompt: "", contextUsage,
+          systemPrompt: this.askPrompt, contextUsage,
         };
       }
       case "get_task_detail": {
@@ -769,6 +786,7 @@ export class ClaudeCodeSession {
       case "set_permission_mode": {
         const mode = command.mode;
         if (!isClaudeWebPermissionMode(mode)) throw new Error("Unsupported Claude Code permission mode");
+        if (this.qaMode) throw new Error("Q&A mode has no permission modes");
         if (this.stopping || this.changingModel) throw new Error("Claude is stopping or switching models; retry shortly");
         // The CLI validates availability (e.g. auto mode needs a supported account/model).
         await this.query!.setPermissionMode(mode);
