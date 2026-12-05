@@ -182,6 +182,8 @@ export const enLocale: LocalePlugin = {
     "session.tokens": "Tokens",
     "session.copyFile": "Copy file path",
     "session.copyId": "Copy session ID",
+    "session.cliResume": "CLI resume",
+    "session.copyCliResume": "Copy the terminal command (claude /resume does not list sessions started here)",
     "workspace.opening": "Opening workspace...",
     "workspace.unable": "Unable to open workspace",
     "workspace.selectSession": "Select a session from the sidebar",

@@ -182,6 +182,8 @@ export const zhCNLocale: LocalePlugin = {
     "session.tokens": "Token",
     "session.copyFile": "复制文件路径",
     "session.copyId": "复制会话 ID",
+    "session.cliResume": "CLI 恢复",
+    "session.copyCliResume": "复制终端命令（claude 的 /resume 不列出这里开的会话）",
     "workspace.opening": "正在打开工作区...",
     "workspace.unable": "无法打开工作区",
     "workspace.selectSession": "从侧边栏选择一个会话",

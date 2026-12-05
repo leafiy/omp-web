@@ -33,6 +33,7 @@ import { buildAtMentionText, buildFileAtMentionsText, buildFileLineMentionText }
 import { getInitialNavigation } from "@/lib/initial-navigation";
 import { DEFAULT_NEW_SESSION_CWD } from "@/lib/session-projects";
 import { engineForSession, engineLabel, parseEngine, supportsHtmlExport, type AgentEngine } from "@/lib/engine";
+import { claudeCliResumeCommand } from "@/lib/claude-cli-resume";
 import {
   getDefaultRightPanelWidth,
   getRightPanelMaxWidth,
@@ -51,7 +52,8 @@ import type { SessionStatsInfo } from "@/lib/pi-types";
 import { ClaudeMcpPanel } from "./ClaudeMcpPanel";
 import { TodoWidget } from "./TodoWidget";
 
-type SessionCopyField = "file" | "id";
+type SessionCopyField = "file" | "id" | "resume";
+const SESSION_COPY_LABEL = { file: "session.copyFile", id: "session.copyId", resume: "session.copyCliResume" } as const;
 
 const TOP_BAR_ICON_BUTTON_SIZE = 36;
 
@@ -1270,10 +1272,15 @@ export function AppShell() {
                   padding: "12px 16px",
                 }}>
                   {sessionStats ? (() => {
+                    // Terminal /resume hides SDK-started sessions; copy the explicit command instead.
+                    const cliResumeCommand = selectedSession?.id === sessionStats.sessionId
+                      ? claudeCliResumeCommand(sessionStats.sessionId, selectedSession.cwd)
+                      : null;
                     const sessionRows = [
                        ...(sessionStats.sessionName ? [{ label: translate("session.name"), value: sessionStats.sessionName, copyField: null }] : []),
                        { label: translate("session.file"), value: sessionStats.sessionFile ?? translate("session.inMemory"), copyField: "file" as const },
                        { label: translate("session.id"), value: sessionStats.sessionId, copyField: "id" as const },
+                       ...(cliResumeCommand ? [{ label: translate("session.cliResume"), value: cliResumeCommand, copyField: "resume" as const }] : []),
                     ];
                     const messageRows = [
                        [translate("session.user"), sessionStats.userMessages.toLocaleString(locale)],
@@ -1330,7 +1337,7 @@ export function AppShell() {
                       return (
                         <button
                           type="button"
-                           title={copied ? translate("session.copied") : translate(field === "file" ? "session.copyFile" : "session.copyId")}
+                           title={copied ? translate("session.copied") : translate(SESSION_COPY_LABEL[field])}
                           onClick={() => handleCopySessionField(field, value)}
                           style={{
                             alignSelf: "start",
