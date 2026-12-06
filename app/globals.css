@@ -94,23 +94,47 @@ html.dark {
   --scrollbar-thumb: #626262;
 }
 
-/* Gruvbox Light: warm paper, brown ink and a burnt-orange accent. */
-html.gruvbox-light {
+/* Catppuccin Latte: cool pearl surfaces and a violet accent. */
+html.catppuccin-latte {
   color-scheme: light;
-  --bg: #fbf1c7;
-  --bg-panel: #f2e5bc;
-  --bg-hover: #ebdbb2;
-  --bg-selected: #e5cda0;
-  --border: #c3b18e;
-  --text: #3c3836;
-  --text-muted: #665c54;
-  --text-dim: #736455;
-  --accent: #af3a03;
-  --accent-hover: #8f3002;
-  --user-bg: #f5e1b4;
+  --bg: #eff1f5;
+  --bg-panel: #e6e9ef;
+  --bg-hover: #dce0e8;
+  --bg-selected: #dfd8f3;
+  --border: #b9bdcc;
+  --text: #4c4f69;
+  --text-muted: #5c5f77;
+  --text-dim: #686b81;
+  --accent: #8839ef;
+  --accent-hover: #702bc9;
+  --user-bg: #e8e2f5;
   --assistant-bg: var(--bg);
-  --tool-bg: #f6ebc1;
-  --bg-subtle: rgba(102,92,84,0.06);
+  --tool-bg: #e9ecf2;
+  --bg-subtle: rgba(76,79,105,0.05);
+}
+
+/* Dracula: charcoal violet with pink highlights. */
+html.dracula {
+  --bg: #282a36;
+  --bg-panel: #21222c;
+  --bg-hover: #343646;
+  --bg-selected: #454057;
+  --border: #54566e;
+  --text: #f8f8f2;
+  --text-muted: #c8c6d6;
+  --text-dim: #a5a3b7;
+  --accent: #ff79c6;
+  --accent-hover: #ff9bd4;
+  --user-bg: #393344;
+  --assistant-bg: var(--bg);
+  --tool-bg: #2d2f3c;
+  --input-bg: #30323f;
+  --focus-ring: var(--accent);
+  --button-bg: var(--accent);
+  --button-hover: var(--accent-hover);
+  --button-text: #282a36;
+  --selection-bg: #524565;
+  --scrollbar-thumb: #676980;
 }
 
 /* Everforest inherits dark control treatments, not Starfield decoration. */

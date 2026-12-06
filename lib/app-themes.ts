@@ -3,7 +3,8 @@ export const THEME_CLASSES = {
   light: [],
   dark: ["dark"],
   starfield: ["starfield"],
-  "gruvbox-light": ["gruvbox-light"],
+  "catppuccin-latte": ["catppuccin-latte"],
+  dracula: ["dark", "dracula"],
   everforest: ["dark", "everforest"],
 } as const;
 

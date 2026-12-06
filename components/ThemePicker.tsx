@@ -98,12 +98,20 @@ const THEMES: ThemeOption[] = [
     swatch: "linear-gradient(135deg, #1a1b26 0%, #414868 65%, #e0af68 100%)",
   },
   {
-    id: "gruvbox-light",
-    label: "Gruvbox Light",
-    sub: "Warm parchment · burnt orange",
-    subZh: "暖米纸色 · 焦橙",
+    id: "catppuccin-latte",
+    label: "Catppuccin Latte",
+    sub: "Pearl gray · violet",
+    subZh: "珍珠灰 · 紫罗兰",
     icon: <SunIcon />,
-    swatch: "linear-gradient(135deg, #fbf1c7 50%, #d5c4a1 50%, #af3a03 100%)",
+    swatch: "linear-gradient(135deg, #eff1f5 50%, #dfd8f3 50%, #8839ef 100%)",
+  },
+  {
+    id: "dracula",
+    label: "Dracula",
+    sub: "Charcoal violet · neon pink",
+    subZh: "深炭紫 · 霓虹粉",
+    icon: <MoonIcon />,
+    swatch: "linear-gradient(135deg, #282a36 50%, #454057 50%, #ff79c6 100%)",
   },
   {
     id: "everforest",
@@ -119,7 +127,8 @@ const CURRENT_LABEL: Record<Theme, string> = {
   light: "Light",
   dark: "Dark",
   starfield: "★ Starfield",
-  "gruvbox-light": "Gruvbox Light",
+  "catppuccin-latte": "Catppuccin Latte",
+  dracula: "Dracula",
   everforest: "Everforest",
 };
 
@@ -127,7 +136,8 @@ const CURRENT_COLOR: Record<Theme, string> = {
   light: "var(--text-muted)",
   dark: "var(--text-muted)",
   starfield: "var(--sf-gold)",
-  "gruvbox-light": "var(--accent)",
+  "catppuccin-latte": "var(--accent)",
+  dracula: "var(--accent)",
   everforest: "var(--accent)",
 };
 
