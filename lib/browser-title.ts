@@ -1,9 +1,14 @@
-/** Keep the project title stable, including when Next or native UI writes it. */
-export function maintainBrowserTitle(title: string): () => void {
-  const sync = () => { if (document.title !== title) document.title = title; };
+import { customBrowserTitle } from "./browser-title-client";
+
+/** Prefer the saved override; the project title is only the fallback. */
+export function maintainBrowserTitle(projectTitle: string): () => void {
+  const sync = () => {
+    const title = customBrowserTitle() || projectTitle;
+    if (document.title !== title) document.title = title;
+  };
   sync();
   const observer = new MutationObserver(sync);
-  observer.observe(document.head, { childList: true, subtree: true, characterData: true });
+  observer.observe(document.head, { childList: true, subtree: true, characterData: true, attributeFilter: ["content"] });
   return () => observer.disconnect();
 }
 
