@@ -2,10 +2,8 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 
-export type Theme = "light" | "dark" | "starfield";
-
-const THEME_ORDER: Theme[] = ["light", "dark", "starfield"];
-const STORAGE_KEY = "omp-theme";
+import { THEME_CLASSES, THEME_ORDER, THEME_STORAGE_KEY, type Theme } from "@/lib/app-themes";
+export type { Theme } from "@/lib/app-themes";
 
 const listeners = new Set<() => void>();
 
@@ -19,9 +17,8 @@ function subscribe(cb: () => void): () => void {
 function getSnapshot(): Theme {
   if (typeof document === "undefined") return "light";
   const cl = document.documentElement.classList;
-  if (cl.contains("starfield")) return "starfield";
-  if (cl.contains("dark")) return "dark";
-  return "light";
+  // Named variants take priority over their base class (e.g. dark everforest).
+  return THEME_ORDER.find((id) => id !== "dark" && cl.contains(id)) ?? (cl.contains("dark") ? "dark" : "light");
 }
 
 function getServerSnapshot(): Theme {
@@ -30,11 +27,10 @@ function getServerSnapshot(): Theme {
 
 function applyTheme(theme: Theme) {
   const cl = document.documentElement.classList;
-  cl.remove("dark", "starfield");
-  if (theme === "dark") cl.add("dark");
-  if (theme === "starfield") cl.add("starfield");
+  cl.remove(...THEME_ORDER);
+  cl.add(...THEME_CLASSES[theme]);
   try {
-    localStorage.setItem(STORAGE_KEY, theme);
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
   } catch {
     // ignore storage errors
   }
@@ -152,7 +148,7 @@ export function useTheme() {
     setTheme,
     // Color-scheme predicate, not the identity of the "dark" preset.
     // Auto syntax highlighting and Mermaid must also be dark in Starfield.
-    isDark: theme !== "light",
+    isDark: theme === "starfield" || THEME_CLASSES[theme].some((cls) => cls === "dark"),
     isStarfield: theme === "starfield",
   };
 }

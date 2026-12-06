@@ -49,6 +49,7 @@ interface ThemeOption {
   id: Theme;
   label: string;
   sub: string;
+  subZh?: string;
   icon: React.ReactNode;
   /** Color swatch — CSS value */
   swatch: string;
@@ -96,22 +97,42 @@ const THEMES: ThemeOption[] = [
     icon: <StarIcon />,
     swatch: "linear-gradient(135deg, #1a1b26 0%, #414868 65%, #e0af68 100%)",
   },
+  {
+    id: "gruvbox-light",
+    label: "Gruvbox Light",
+    sub: "Warm parchment · burnt orange",
+    subZh: "暖米纸色 · 焦橙",
+    icon: <SunIcon />,
+    swatch: "linear-gradient(135deg, #fbf1c7 50%, #d5c4a1 50%, #af3a03 100%)",
+  },
+  {
+    id: "everforest",
+    label: "Everforest",
+    sub: "Forest gray · sage green",
+    subZh: "深林灰 · 鼠尾草绿",
+    icon: <MoonIcon />,
+    swatch: "linear-gradient(135deg, #2d353b 50%, #47534a 50%, #a7c080 100%)",
+  },
 ];
 
 const CURRENT_LABEL: Record<Theme, string> = {
   light: "Light",
   dark: "Dark",
   starfield: "★ Starfield",
+  "gruvbox-light": "Gruvbox Light",
+  everforest: "Everforest",
 };
 
 const CURRENT_COLOR: Record<Theme, string> = {
   light: "var(--text-muted)",
   dark: "var(--text-muted)",
   starfield: "var(--sf-gold)",
+  "gruvbox-light": "var(--accent)",
+  everforest: "var(--accent)",
 };
 
 export function ThemePicker({ compact = false, onOpen }: { compact?: boolean; onOpen?: () => void } = {}) {
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, isDark } = useTheme();
   const { codeTheme, setCodeTheme } = useCodeTheme();
   const { t, lang } = useLanguage();
   const isZh = lang === "zh";
@@ -176,7 +197,7 @@ export function ThemePicker({ compact = false, onOpen }: { compact?: boolean; on
         onMouseLeave={(e) => { e.currentTarget.style.background = "none"; }}
       >
         {/* icon for current theme */}
-        {theme === "starfield" ? <StarIcon size={compact ? 18 : 15} /> : theme === "dark" ? <MoonIcon size={compact ? 18 : 13} /> : <SunIcon size={compact ? 18 : 13} />}
+        {theme === "starfield" ? <StarIcon size={compact ? 18 : 15} /> : isDark ? <MoonIcon size={compact ? 18 : 13} /> : <SunIcon size={compact ? 18 : 13} />}
         <span style={{
           display: compact ? "none" : undefined,
           fontFamily: "var(--font-mono, monospace)",
@@ -286,7 +307,7 @@ export function ThemePicker({ compact = false, onOpen }: { compact?: boolean; on
                       fontFamily: "inherit",
                       marginTop: 1,
                     }}>
-                      {opt.sub}
+                      {isZh ? opt.subZh ?? opt.sub : opt.sub}
                     </div>
                   </div>
                 </div>

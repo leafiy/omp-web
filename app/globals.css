@@ -94,6 +94,50 @@ html.dark {
   --scrollbar-thumb: #626262;
 }
 
+/* Gruvbox Light: warm paper, brown ink and a burnt-orange accent. */
+html.gruvbox-light {
+  color-scheme: light;
+  --bg: #fbf1c7;
+  --bg-panel: #f2e5bc;
+  --bg-hover: #ebdbb2;
+  --bg-selected: #e5cda0;
+  --border: #c3b18e;
+  --text: #3c3836;
+  --text-muted: #665c54;
+  --text-dim: #736455;
+  --accent: #af3a03;
+  --accent-hover: #8f3002;
+  --user-bg: #f5e1b4;
+  --assistant-bg: var(--bg);
+  --tool-bg: #f6ebc1;
+  --bg-subtle: rgba(102,92,84,0.06);
+}
+
+/* Everforest inherits dark control treatments, not Starfield decoration. */
+html.everforest {
+  --bg: #2d353b;
+  --bg-panel: #232d2e;
+  --bg-hover: #374145;
+  --bg-selected: #47534a;
+  --border: #54615a;
+  --text: #d3c6aa;
+  --text-muted: #b5b59e;
+  --text-dim: #a0ada0;
+  --accent: #a7c080;
+  --accent-hover: #c0d99a;
+  --user-bg: #37463e;
+  --assistant-bg: var(--bg);
+  --tool-bg: #313c3d;
+  --bg-subtle: rgba(211,198,170,0.06);
+  --input-bg: #343f40;
+  --focus-ring: var(--accent);
+  --button-bg: var(--accent);
+  --button-hover: var(--accent-hover);
+  --button-text: #232d2e;
+  --selection-bg: #495e50;
+  --scrollbar-thumb: #66756c;
+}
+
 /* Starfield uses Tokyo Night's blue-gray surfaces, with a restrained gold
    identity. Keep shared typography, geometry and semantic status colors;
    syntax colors belong to the highlighter, never inline-style selectors. */

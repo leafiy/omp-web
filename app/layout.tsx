@@ -4,6 +4,7 @@ import { PwaRegistration } from "@/components/PwaRegistration";
 import "katex/dist/katex.min.css";
 import "@xterm/xterm/css/xterm.css";
 import "./globals.css";
+import { THEME_CLASSES, THEME_STORAGE_KEY } from "@/lib/app-themes";
 
 const notoSansMono = Noto_Sans_Mono({
   subsets: ["latin", "cyrillic"],
@@ -64,7 +65,7 @@ export default function RootLayout({
         <meta name="google" content="notranslate" />
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem("omp-theme");if(t==="dark")document.documentElement.classList.add("dark");else if(t==="starfield")document.documentElement.classList.add("starfield");}catch(e){}})();`,
+            __html: `(function(){try{var t=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)}),c=${JSON.stringify(THEME_CLASSES)};if(Object.prototype.hasOwnProperty.call(c,t))document.documentElement.classList.add(...c[t]);}catch(e){}})();`,
           }}
         />
       </head>
