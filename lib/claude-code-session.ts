@@ -23,6 +23,7 @@ import { readClaudeModels, readClaudeModelSettings, claudeEffortLevels, isClaude
 import { NATIVE_IMAGE_MIME_TYPES, validateAgentImages, type Base64ImageAttachment } from "./image-attachments";
 import { questionDisplay } from "./question-dialog";
 import type { AgentMessage, ExtensionUiRequest, UserMessage } from "./types";
+import type { ContextUsage } from "./pi-types";
 
 type QueryFactory = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => Query;
 type ChildMessagesReader = (parentId: string, taskId: string, cwd: string) => Promise<unknown[]>;
@@ -138,6 +139,13 @@ export class ClaudeCodeSession {
     // A browser's one-shot read after a turn can time out; push the settled summary.
     onUpdate: (contextUsage) => { if (!this.closed) this.emit({ type: "context_usage", sessionId: this.sessionId, contextUsage }); },
   });
+  /**
+   * Claude Code settles its auto-compact window at this process's first model
+   * request: its "auto" can lower a 1M model to, say, 400K, or keep 1M for a
+   * conversation already past that. Until then a summary reports the model's full
+   * window, so it is not read (see contextUsage).
+   */
+  private windowSettled = false;
   /** Claude's own /rename or generated title, read from its native transcript. */
   private nativeTitle?: string;
   private nativeTitleRead?: Promise<void>;
@@ -401,6 +409,8 @@ export class ClaudeCodeSession {
         this.tasks.claude(raw);
         for (const event of this.system.consume(raw)) this.emit(event);
         if (raw.parent_tool_use_id) continue;
+        // Local command output is a synthetic assistant message, not a model request.
+        if (raw.type === "stream_event" || raw.type === "assistant" && (raw.message as { model?: unknown } | undefined)?.model !== "<synthetic>") this.windowSettled = true;
         const nativeMode = raw.type === "system" && (raw.subtype === "init" || raw.subtype === "status") ? raw.permissionMode : undefined;
         if (isClaudePermissionMode(nativeMode)) this.updatePermissionMode(nativeMode);
         if (!this.nativeTitle && (raw.type === "assistant" || raw.type === "stream_event")) this.watchNativeTitle();
@@ -630,6 +640,15 @@ export class ClaudeCodeSession {
   private recallItems() { return this.steeringAvailable && this.query && canRecallClaudeInput(this.query) ? this.inputs.pendingItems() : []; }
   private queueChanged(): void { this.emit({ type: "queue_update", ...this.inputs.queued(), items: this.recallItems() }); this.changed(); }
 
+  /**
+   * Busy, switching or unsettled (windowSettled) reads keep the last summary of
+   * this process. Undefined means none yet: the browser keeps what it shows and
+   * the saved value stays. A model switch has already made it null (unknown).
+   */
+  private contextUsage(): Promise<ContextUsage | null | undefined> {
+    return this.context.get(!this.windowSettled || this.busy || this.changingModel);
+  }
+
   private finishTurn(): void {
     if (!this.busy) return;
     this.inputs.clear();
@@ -648,7 +667,7 @@ export class ClaudeCodeSession {
     this.resetIdle();
     if (!this.closed) {
       this.nativeHistory = true;
-      void this.context.get();
+      void this.contextUsage();
       void this.refreshNativeTitle(true);
     }
   }
@@ -734,7 +753,7 @@ export class ClaudeCodeSession {
     switch (command.type) {
       case "get_state": {
         if (!this.isRunning() && !this.changingModel) await this.refreshModelSettings();
-        const [contextUsage] = await Promise.all([this.context.get(this.busy || this.changingModel), this.refreshNativeTitle()]);
+        const [contextUsage] = await Promise.all([this.contextUsage(), this.refreshNativeTitle()]);
         return {
           sessionId: this.sessionId, sessionFile: this.sessionFile, sessionName: this.sessionName(),
           engine: this.engine, model: this.model ? { id: this.model, provider: "claude-code" } : undefined,
@@ -828,7 +847,7 @@ export class ClaudeCodeSession {
         const last = this.transcript!.getMessages().findLast((m) => m.role === "assistant");
         return { text: last?.role === "assistant" ? last.content.filter((b) => b.type === "text").map((b) => b.text).join("\n") : "" };
       }
-      case "get_session_stats": return { sessionId: this.sessionId, sessionName: this.sessionName(), contextUsage: await this.context.get(this.busy || this.changingModel) };
+      case "get_session_stats": return { sessionId: this.sessionId, sessionName: this.sessionName(), contextUsage: await this.contextUsage() };
       case "extension_ui_response": {
         if (typeof command.id === "string") this.dialogs.get(command.id)?.finish(command);
         return null;

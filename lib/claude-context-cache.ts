@@ -6,12 +6,14 @@ type CacheOptions = { now?: () => number; timeoutMs?: number; onUpdate?: (usage:
 /**
  * Per-query read-only summary cache. A late read never survives a turn/model
  * change. The last native summary stays visible while a turn runs or a read is
- * slow; only a model/window change (reset) makes it unknown again.
+ * slow; only a model/window change (reset) makes it unknown (null) again. A
+ * blocked or slow read before this query's first summary has no answer
+ * (undefined); a completed read without a valid summary is unknown (null).
  */
 export class ClaudeContextCache {
   private revision = 0;
   private value: ContextUsage | null = null;
-  private lastKnown: ContextUsage | null = null;
+  private lastKnown: ContextUsage | null | undefined;
   private expiresAt = 0;
   private pending?: Promise<void>;
 
@@ -21,10 +23,10 @@ export class ClaudeContextCache {
   /** The model/window changed or the query closed: the previous summary no longer applies. */
   reset(): void { this.invalidate(); this.lastKnown = null; }
 
-  async get(blocked = false): Promise<ContextUsage | null> {
+  async get(blocked = false): Promise<ContextUsage | null | undefined> {
     if (blocked) return this.lastKnown;
     const now = this.options.now ?? Date.now;
-    if (this.expiresAt > now()) return this.value ?? this.lastKnown;
+    if (this.expiresAt > now()) return this.value ?? this.lastKnown ?? null;
     const revision = this.revision;
     if (!this.pending) {
       const pending = Promise.resolve().then(this.read).then((raw) => {
@@ -50,7 +52,7 @@ export class ClaudeContextCache {
         this.pending.then(() => true),
         new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), this.options.timeoutMs ?? 1500); }),
       ]);
-      return completed && revision === this.revision ? this.value ?? this.lastKnown : this.lastKnown;
+      return completed && revision === this.revision ? this.value ?? this.lastKnown ?? null : this.lastKnown;
     } finally { clearTimeout(timer); }
   }
 }

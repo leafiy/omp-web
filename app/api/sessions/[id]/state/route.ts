@@ -22,7 +22,11 @@ export async function GET(
     }
 
     const state = await rpc.send({ type: "get_state" });
-    return NextResponse.json({ running: true, state: browserAgentState(state, true) });
+    // A Claude process has no summary before its first model request settles its
+    // window; meanwhile the last native report stands, as for a closed process.
+    const live = state && typeof state === "object" ? state as Record<string, unknown> : undefined;
+    const usage = rpc.engine === "claude" && live && live.contextUsage === undefined ? lastContextUsage(id) : undefined;
+    return NextResponse.json({ running: true, state: browserAgentState(usage ? { ...live, contextUsage: usage } : state, true) });
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 });
   }
