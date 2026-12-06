@@ -50,10 +50,10 @@ import type { ProjectTrustStatus } from "@/lib/api-types";
 import type { ChatInputHandle } from "./ChatInput";
 import type { SessionStatsInfo } from "@/lib/pi-types";
 import { ClaudeMcpPanel } from "./ClaudeMcpPanel";
+import { ClaudeCliResumePanel } from "./ClaudeCliResumePanel";
 import { TodoWidget } from "./TodoWidget";
 
-type SessionCopyField = "file" | "id" | "resume";
-const SESSION_COPY_LABEL = { file: "session.copyFile", id: "session.copyId", resume: "session.copyCliResume" } as const;
+type SessionCopyField = "file" | "id";
 
 const TOP_BAR_ICON_BUTTON_SIZE = 36;
 
@@ -93,6 +93,10 @@ export function AppShell() {
   const activeEngine = selectedSession
     ? selectedSession.engine ?? engineForSession(selectedSession.id)
     : askActive ? "claude" : newSessionEngine;
+  // Terminal /resume hides SDK-started sessions, so the top bar offers the explicit command.
+  const cliResumeCommand = activeEngine === "claude" && !askActive && selectedSession
+    ? claudeCliResumeCommand(selectedSession.id, selectedSession.cwd)
+    : null;
   const [initialCwdStatus, setInitialCwdStatus] = useState<"idle" | "validating" | "ready" | "error">(
     () => initialNavigation.requestedCwd ? "validating" : "idle",
   );
@@ -267,10 +271,10 @@ export function AppShell() {
   }, []);
 
   // Single active panel — only one dropdown open at a time
-  const [activeTopPanel, setActiveTopPanel] = useState<"branches" | "system" | "session" | "language" | "mcp" | null>(null);
+  const [activeTopPanel, setActiveTopPanel] = useState<"branches" | "system" | "session" | "language" | "mcp" | "cli" | null>(null);
   const [topPanelPos, setTopPanelPos] = useState<{ top: number; left: number; width: number } | null>(null);
 
-  const toggleTopPanel = useCallback((panel: "branches" | "system" | "session" | "language" | "mcp") => {
+  const toggleTopPanel = useCallback((panel: "branches" | "system" | "session" | "language" | "mcp" | "cli") => {
     if (isMobile) setSidebarOpen(false);
     setActiveTopPanel((cur) => cur === panel ? null : panel);
   }, [isMobile]);
@@ -941,6 +945,7 @@ export function AppShell() {
             { key: "history", label: translate("history.full"), disabled: !selectedSession || !supportsHtmlExport(activeEngine), onSelect: handleViewFullHistory },
             { key: "system", label: translate("system.prompt"), onSelect: () => toggleTopPanel("system") },
             ...(activeEngine === "claude" && !askActive && selectedSession ? [{ key: "mcp", label: translate("mcp.title"), onSelect: () => toggleTopPanel("mcp") }] : []),
+            ...(cliResumeCommand ? [{ key: "cli", label: translate("cliResume.title"), onSelect: () => toggleTopPanel("cli") }] : []),
             ...(sessionStats || contextUsage ? [{ key: "session", label: `${translate("session.title")}${contextUsage?.contextWindow ? ` · ${Math.round(contextUsage.contextWindow / 1000)}k` : ""}`, onSelect: () => toggleTopPanel("session") }] : []),
             ...(activeEngine === "omp" ? [{ key: "branches", label: translate("i18n.branches"), onSelect: () => toggleTopPanel("branches") }] : []),
             ...(projectTrust?.requiresTrust && !projectTrust.trusted ? [{ key: "trust", label: translate("trust.resourcesNotLoaded"), onSelect: () => { setProjectTrustError(null); setProjectTrustDialogOpen(true); } }] : []),
@@ -1111,6 +1116,32 @@ export function AppShell() {
                   {!isMobile && <span>MCP</span>}
                 </button>
               )}
+              {cliResumeCommand && (
+                <button
+                  onClick={() => toggleTopPanel("cli")}
+                  title={translate("cliResume.title")}
+                  aria-label={translate("cliResume.title")}
+                  aria-pressed={activeTopPanel === "cli"}
+                  style={{
+                    display: "flex", alignItems: "center", gap: 6,
+                    height: "100%", padding: "0 12px",
+                    background: activeTopPanel === "cli" ? "var(--bg-selected)" : "none",
+                    border: "none",
+                    borderTop: activeTopPanel === "cli" ? "2px solid var(--accent)" : "2px solid transparent",
+                    borderRight: "1px solid var(--border)",
+                    cursor: "pointer",
+                    color: activeTopPanel === "cli" ? "var(--text)" : "var(--text-muted)",
+                    fontSize: 11, whiteSpace: "nowrap", transition: "color 0.1s, background 0.1s",
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.color = "var(--text)"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.color = activeTopPanel === "cli" ? "var(--text)" : "var(--text-muted)"; }}
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+                    <polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" />
+                  </svg>
+                  {!isMobile && <span>CLI</span>}
+                </button>
+              )}
             </div>
           )}
           {/* Session stats — right-aligned in top bar */}
@@ -1264,6 +1295,9 @@ export function AppShell() {
               {activeTopPanel === "mcp" && activeEngine === "claude" && !askActive && selectedSession && (
                 <ClaudeMcpPanel sessionId={selectedSession.id} />
               )}
+              {activeTopPanel === "cli" && cliResumeCommand && (
+                <ClaudeCliResumePanel key={cliResumeCommand} command={cliResumeCommand} />
+              )}
               {activeTopPanel === "session" && (
                 <div className="session-info-popover" style={{
                   background: "var(--bg-panel)",
@@ -1272,15 +1306,10 @@ export function AppShell() {
                   padding: "12px 16px",
                 }}>
                   {sessionStats ? (() => {
-                    // Terminal /resume hides SDK-started sessions; copy the explicit command instead.
-                    const cliResumeCommand = selectedSession?.id === sessionStats.sessionId
-                      ? claudeCliResumeCommand(sessionStats.sessionId, selectedSession.cwd)
-                      : null;
                     const sessionRows = [
                        ...(sessionStats.sessionName ? [{ label: translate("session.name"), value: sessionStats.sessionName, copyField: null }] : []),
                        { label: translate("session.file"), value: sessionStats.sessionFile ?? translate("session.inMemory"), copyField: "file" as const },
                        { label: translate("session.id"), value: sessionStats.sessionId, copyField: "id" as const },
-                       ...(cliResumeCommand ? [{ label: translate("session.cliResume"), value: cliResumeCommand, copyField: "resume" as const }] : []),
                     ];
                     const messageRows = [
                        [translate("session.user"), sessionStats.userMessages.toLocaleString(locale)],
@@ -1337,7 +1366,7 @@ export function AppShell() {
                       return (
                         <button
                           type="button"
-                           title={copied ? translate("session.copied") : translate(SESSION_COPY_LABEL[field])}
+                           title={copied ? translate("session.copied") : translate(field === "file" ? "session.copyFile" : "session.copyId")}
                           onClick={() => handleCopySessionField(field, value)}
                           style={{
                             alignSelf: "start",
