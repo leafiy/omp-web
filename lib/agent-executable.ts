@@ -38,6 +38,8 @@ export function discoverAgent(engine: AgentEngine, options: DiscoveryOptions = {
       for (const version of readdirSync(root).filter((n) => /^v?\d+\.\d+\.\d+$/.test(n)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))) common.push(join(root, version, suffix));
     } catch { /* Optional manager. */ }
   }
+  // Pi's standalone installer adds this launcher to the interactive shell PATH only.
+  if (engine === "pi") common.push(join(home, ".pi", "agent", "bin"));
   const configured = env[overrides[engine]];
   const dirs = [...new Set([...pathDirs, ...common])];
   const targets = configured
