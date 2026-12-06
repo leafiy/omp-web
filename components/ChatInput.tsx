@@ -29,7 +29,7 @@ import {
   type PastedText,
 } from "@/lib/pasted-text";
 import { moveSendTranslation, readSendTranslation, requestTranslation, writeSendTranslation } from "@/lib/translate-client";
-import { convertPromptPunctuation, readPunctuationConversion } from "@/lib/punctuation-conversion";
+import { convertPromptPunctuation, readPunctuationConversion, removePromptSpaces, spaceRemoval } from "@/lib/punctuation-conversion";
 import { TRANSLATE_DIRECTIONS, type TranslateDirection } from "@/lib/translate-text";
 import { useTranslateAvailable } from "@/hooks/useTranslate";
 import { FolderIcon, getFileIcon } from "./FileIcons";
@@ -857,7 +857,10 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     if (isCommandDraft(draft)) return appendFileAttachments(raw, files);
     // Add metadata last: translation and punctuation conversion must never rewrite a filename/path
     // or the attached todo list.
-    const convert = (text: string) => attachTodoList(appendFileAttachments(convertPromptPunctuation(text, readPunctuationConversion()), files));
+    const convert = (text: string) => {
+      const converted = convertPromptPunctuation(text, readPunctuationConversion());
+      return attachTodoList(appendFileAttachments(spaceRemoval.read() ? removePromptSpaces(converted) : converted, files));
+    };
     const direction = activeSendTranslation;
     if (!direction) return convert(raw);
     const parts = splitPastedTokens(draft);

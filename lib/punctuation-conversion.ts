@@ -50,32 +50,44 @@ export function convertPromptPunctuation(text: string, enabled: boolean): string
   return converted;
 }
 
-const STORAGE_KEY = "omp-web:punctuation-conversion";
-const CHANGE_EVENT = "omp-web:punctuation-conversion-change";
-let fallback = true;
+// Consume the left character only; the right one can start the next pair.
+const wordCharacter = "[\\p{Script=Han}A-Za-z0-9Ａ-Ｚａ-ｚ０-９]";
+const internalSpaces = new RegExp(`(${wordCharacter})\\p{Zs}+(?=${wordCharacter})`, "gu");
 
-export function readPunctuationConversion(): boolean {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    return stored === null ? fallback : stored !== "false";
-  }
-  catch { return fallback; }
+export function removePromptSpaces(text: string): string {
+  if (/^[!/]/.test(text.trimStart())) return text;
+  return text.replace(internalSpaces, "$1");
 }
 
-export function writePunctuationConversion(enabled: boolean): void {
-  fallback = enabled;
-  try { localStorage.setItem(STORAGE_KEY, String(enabled)); } catch { /* Keep working in memory. */ }
-  window.dispatchEvent(new Event(CHANGE_EVENT));
-}
-
-export function subscribePunctuationConversion(listener: () => void): () => void {
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === STORAGE_KEY || event.key === null) { fallback = true; listener(); }
+function browserSwitch(key: string, initial: boolean) {
+  const change = key + "-change";
+  let fallback = initial;
+  return {
+    read() {
+      try {
+        const stored = localStorage.getItem(key);
+        return stored === null ? fallback : stored !== "false";
+      } catch { return fallback; }
+    },
+    write(enabled: boolean) {
+      fallback = enabled;
+      try { localStorage.setItem(key, String(enabled)); } catch { /* Keep working in memory. */ }
+      window.dispatchEvent(new Event(change));
+    },
+    subscribe(listener: () => void) {
+      const onStorage = (event: StorageEvent) => {
+        if (event.key === key || event.key === null) { fallback = initial; listener(); }
+      };
+      window.addEventListener("storage", onStorage);
+      window.addEventListener(change, listener);
+      return () => {
+        window.removeEventListener("storage", onStorage);
+        window.removeEventListener(change, listener);
+      };
+    },
   };
-  window.addEventListener("storage", onStorage);
-  window.addEventListener(CHANGE_EVENT, listener);
-  return () => {
-    window.removeEventListener("storage", onStorage);
-    window.removeEventListener(CHANGE_EVENT, listener);
-  };
 }
+
+export const { read: readPunctuationConversion, write: writePunctuationConversion, subscribe: subscribePunctuationConversion } =
+  browserSwitch("omp-web:punctuation-conversion", true);
+export const spaceRemoval = browserSwitch("omp-web:space-removal", false);

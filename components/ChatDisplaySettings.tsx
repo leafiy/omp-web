@@ -1,6 +1,7 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { applyBrowserTitle, customBrowserTitle } from "@/lib/browser-title-client";
 import { useI18n } from "@/hooks/useI18n";
 import { readChatAutoScroll, subscribeChatAutoScroll, writeChatAutoScroll } from "@/lib/chat-auto-scroll";
 import { historyClientCache } from "@/lib/history-client-cache";
@@ -13,6 +14,37 @@ function changeHistoryDisk(enabled: boolean) {
   else void historyDisk.clear();
 }
 
+function BrowserTitleSetting({ zh }: { zh: boolean }) {
+  const [title, setTitle] = useState(() => typeof document === "undefined" ? "" : customBrowserTitle());
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setStatus("saving");
+    try {
+      const response = await fetch("/api/browser-title", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }),
+      });
+      if (!response.ok) throw new Error();
+      const saved = await response.json();
+      applyBrowserTitle(saved.title);
+      setTitle(saved.title);
+      setStatus("saved");
+    } catch { setStatus("error"); }
+  }
+  return (
+    <form onSubmit={save} style={{ marginTop: 16, padding: 14, border: "1px solid var(--border)", borderRadius: 8, background: "var(--bg-panel)" }}>
+      <label style={{ display: "grid", gap: 6 }}>{zh ? "浏览器标签页标题" : "Browser tab title"}
+        <input value={title} placeholder="OMP Web" maxLength={120} disabled={status === "saving"}
+          style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", padding: 6 }}
+          onChange={event => { setTitle(event.target.value); setStatus("idle"); }} />
+      </label>
+      <p style={{ fontSize: 12, color: "var(--text-muted)" }}>{zh ? "保存在服务端，所有设备共用。留空可恢复默认标题。" : "Saved on the server for all devices. Leave blank to restore the default."}</p>
+      <button type="submit" disabled={status === "saving"}>{zh ? "保存" : "Save"}</button>{" "}
+      <span role="status">{status === "saved" ? (zh ? "已保存" : "Saved") : status === "error" ? (zh ? "保存失败，请重试" : "Save failed. Please retry.") : ""}</span>
+    </form>
+  );
+}
+
 export function ChatDisplaySettings() {
   const { locale } = useI18n();
   const zh = locale === "zh-CN";
@@ -20,6 +52,7 @@ export function ChatDisplaySettings() {
   const diskEnabled = useSyncExternalStore(subscribeHistoryDiskEnabled, readHistoryDiskEnabled, () => true);
   return (
     <>
+    <BrowserTitleSetting zh={zh} />
     <section style={{ marginTop: 16, padding: 14, border: "1px solid var(--border)", borderRadius: 8, background: "var(--bg-panel)" }}>
       <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, fontSize: 14, fontWeight: 600, cursor: "pointer" }}>
         {zh ? "新消息自动滚动" : "Auto-scroll to new messages"}

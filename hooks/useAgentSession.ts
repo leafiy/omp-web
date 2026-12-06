@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect, useMemo, useReducer, useSyncExternalStore } from "react";
 import { readChatAutoScroll, subscribeChatAutoScroll } from "@/lib/chat-auto-scroll";
+import { customBrowserTitle } from "@/lib/browser-title-client";
 import { startVisiblePolling } from "@/lib/visible-polling";
 import { useI18n } from "./useI18n";
 import type {
@@ -1086,7 +1087,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         });
         break;
       case "setTitle":
-        if (request.title) document.title = request.title;
+        if (request.title && !customBrowserTitle()) document.title = request.title;
         break;
       case "set_editor_text":
         opts.chatInputRef?.current?.insertText(request.text);
