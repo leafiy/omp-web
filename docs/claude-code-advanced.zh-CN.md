@@ -44,6 +44,8 @@
 
 只返回名称、状态、范围、传输类型、版本、错误和工具名，**不返回** command/args/env/url/headers。启用/禁用只作用于本会话；新增和修改服务器、OAuth 登录仍在终端 `claude mcp` / `/mcp` 中完成。读取面板会按需启动该会话的 CC 进程。
 
+Codex 的同一入口调用 `mcpServerStatus/list`，按 thread ID 分页，只认原生 `runtimeStatus`，不从认证方式或工具缓存推断连接。OpenCode 2.x 通过 `opencode api mcp.list` 读取当前项目的状态；这是项目级而非单个对话独占的连接。两者也只读。Q&A 模式不显示 MCP 入口。
+
 ## 回归入口（需授权运行）
 
 ```sh
@@ -68,6 +70,6 @@ node --test lib/claude-advanced.test.mjs lib/claude-code.test.mjs lib/tool-previ
 | 系统事件 | `notice`、`retry_fallback_applied`、`ttsr_triggered` | 重试事件 | `notice` 早已接入；**新增** OMP 模型回退、规则注入通知（不显示规则正文）。OMP/Pi 无 hook 事件帧 |
 | 后台任务 | `cancel_subagent`（无后台 bash 控制） | 无 | **新增** OMP 任务面板“停止”；“转到后台”无原生支持 |
 | 工具展示 | 编辑结果自带 diff；`todo` 工具结果 `details.phases` | 编辑结果自带 diff | diff 早已接入；**新增** OMP `todo` 按阶段显示清单，标题显示操作和目标 |
-| MCP 面板 | 无 RPC 状态接口（改配置需重启进程） | `/mcp`、`/mcp reconnect` 等命令，只返回文本通知 | 不做结构化面板；Pi 的 `/mcp` 仍可从命令菜单执行 |
+| MCP 面板 | 无 RPC 状态接口；网页扩展读取本进程已启动的 `MCPManager` | 空闲时读取内置 `/mcp` 的状态通知，不执行 reconnect | 与 CC 共用顶栏面板；OMP/Pi 只读 |
 
 新增代码：`lib/omp-rpc-events.ts`、`lib/pi-rpc-adapter.ts`（重试映射）、`AgentSessionWrapper` 的 `stop_task`、`lib/tool-input-diff.ts` 的 `todoGroups`。回归入口：`node --test lib/native-advanced.test.mjs lib/omp-rpc.test.mjs`（需授权运行）。

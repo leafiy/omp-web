@@ -9,6 +9,8 @@ export interface WebMcpServer {
   serverName?: string;
   version?: string;
   error?: string;
+  /** Some engines report a count without listing tool names. */
+  toolCount?: number;
   tools: { name: string; readOnly?: boolean; destructive?: boolean }[];
 }
 

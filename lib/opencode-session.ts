@@ -3,6 +3,7 @@ import type { AgentFrame, AgentProcessOptions } from "./agent-rpc-client";
 import type { FollowUpNativeSession } from "./follow-up-session";
 import { sessionKey } from "./engine";
 import { getEngineAgentDir } from "./engine-paths";
+import { openCodeMcpStatus } from "./opencode-models";
 import { OpenCodeAcp } from "./opencode-acp";
 import { WebSessionTranscript } from "./web-session-transcript";
 import { NATIVE_IMAGE_MIME_TYPES, validateAgentImages, type Base64ImageAttachment } from "./image-attachments";
@@ -130,6 +131,7 @@ export class OpenCodeSession implements FollowUpNativeSession {
     const transcript = this.transcript!;
     switch (command.type) {
       case "get_state": return { sessionId: this.sessionId, sessionFile: this.sessionFile, engine: this.engine, sessionName: transcript.name, model: this.client.model ? { provider: "opencode", id: this.client.model } : undefined, isStreaming: !!this.assistant, isPromptRunning: !!this.assistant, isSettled: !this.isRunning(), contextUsage: null };
+      case "get_mcp_status": return { servers: await openCodeMcpStatus(this.cwd) };
       case "get_commands": return { commands: [] };
       case "get_tools": return [];
       case "get_available_thinking_levels": return { levels: [] };

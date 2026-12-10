@@ -20,6 +20,7 @@ export function getOmpExecutable(): string { return getAgentExecutable("omp"); }
 /** Select native Pi, never the web package's older history-reader dependency. */
 export function getPiExecutable(): string { return getAgentExecutable("pi"); }
 
+export const ompMcpExtension = resolve(process.env.OMP_WEB_APP_DIR ?? process.cwd(), "bin/omp-web-mcp.mjs");
 export const piReloadExtension = resolve(process.env.OMP_WEB_APP_DIR ?? process.cwd(), "bin/pi-web-reload.mjs");
 /** `--config` overlay for a new OMP chat: the user's `autoResume` must not reopen the cwd's latest session. */
 export const ompNewSessionConfig = resolve(process.env.OMP_WEB_APP_DIR ?? process.cwd(), "bin/omp-new-session.yml");
@@ -184,6 +185,7 @@ export class AgentRpcClient {
       else args.push("--no-rules", "--no-context-files", "--no-lsp", "--no-pty", "--no-prewalk", "--no-title");
     } else if (options.catalogOnly) args.push(...(pi ? ["--no-session"] : ["--no-session", "--no-ui"]));
     else if (pi) args.push("--extension", piReloadExtension);
+    else args.push("--trusted-extension", ompMcpExtension);
     // Title generation must never resume a caller's transcript, even by accident.
     // Pi --resume opens an interactive picker; --session is its exact-path option.
     if (options.sessionFile && !options.titleOnly) args.push(pi ? "--session" : "--resume", options.sessionFile);

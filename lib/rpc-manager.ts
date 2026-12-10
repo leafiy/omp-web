@@ -1,3 +1,5 @@
+import type { WebMcpServer } from "./claude-mcp";
+import { nativeMcpRows, piMcpStatus } from "./native-mcp-status";
 import { randomUUID } from "node:crypto";
 import { sessionReadState } from "./session-read-state";
 import { realpathSync } from "node:fs";
@@ -70,6 +72,8 @@ export class AgentSessionWrapper {
   private listeners = new Set<EventListener>();
   private pendingUi = new Map<string, AgentEvent>();
   private uiTimers = new Map<string, NodeJS.Timeout>();
+  private ompMcp?: WebMcpServer[];
+  private piMcpRead?: { servers?: WebMcpServer[] };
   private statuses = new Map<string, string>();
   private widgets = new Map<string, { key: string; lines: string[]; placement: string }>();
   private prompts = new Set<string>();
@@ -180,6 +184,18 @@ export class AgentSessionWrapper {
   }
 
   private handleFrame(frame: AgentFrame): void {
+    if (frame.type === "extension_ui_request" && frame.method === "notify" && typeof frame.message === "string") {
+      const prefix = "omp-web:mcp-status:";
+      if (this.engine === "omp" && frame.message.startsWith(prefix)) {
+        try { this.ompMcp = nativeMcpRows(JSON.parse(frame.message.slice(prefix.length))); } catch { this.ompMcp = undefined; }
+        return; // Internal snapshot, not a toast or user activity.
+      }
+      const parsed = this.piMcpRead ? piMcpStatus(frame.message) : undefined;
+      if (this.piMcpRead && (parsed || /^(?:[^:\n]+: (?:connected|disabled|failed|starting|needs sign-in|disconnected)|config error:|overridden:)/.test(frame.message))) {
+        this.piMcpRead.servers = parsed;
+        return; // Never forward this native status message (it can include error/config details).
+      }
+    }
     if (frame.type === "response") {
       if (frame.command === "prompt" && typeof frame.id === "string") {
         const data = frame.data as { agentInvoked?: boolean } | undefined;
@@ -410,6 +426,24 @@ export class AgentSessionWrapper {
       try { await this.refreshTasks(); } catch { /* Lifecycle events still report the outcome. */ }
       return { stopped: result?.cancelled === true };
     }
+    if (type === "get_mcp_status") {
+      if (this.engine === "omp") {
+        if (!this.ompMcp) throw new Error("OMP has not provided a live MCP snapshot");
+        return { servers: this.ompMcp };
+      }
+      if (this.isRunning() || this.hasPendingDialog() || this.piMcpRead) throw new Error("Refresh MCP status when Pi is idle");
+      const read: { servers?: WebMcpServer[] } = {}; this.piMcpRead = read;
+      try {
+        const { commands } = await this.client.request<{ commands: NativeCommand[] }>({ type: "get_commands" });
+        const mcp = commands.find(c => c.name === "mcp" && c.source === "extension" && c.sourceInfo?.path === "builtin:mcp");
+        if (!mcp || this.isRunning()) throw new Error("Pi built-in MCP status is unavailable");
+        const result = await this.client.request<{ disposition?: string }>({ type: "prompt", message: "/mcp" }, 15_000);
+        if (result?.disposition !== "handled" || !read.servers) throw new Error("Pi did not return a recognized MCP status");
+        return { servers: read.servers };
+      } catch { throw new Error("Pi built-in MCP status is unavailable"); }
+      finally { this.piMcpRead = undefined; }
+    }
+    if (this.piMcpRead && ["reload", "fork"].includes(type)) throw new Error("Pi is reading MCP status; retry shortly");
     if (type === "reload" && this.engine === "pi") {
       if (this.isRunning() || this.hasPendingDialog()) throw new Error("Wait for Pi to finish before reloading");
       // Interactive /reload is not an RPC command. Only invoke the extension

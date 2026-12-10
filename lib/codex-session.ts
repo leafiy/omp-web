@@ -5,6 +5,7 @@ import type { AgentFrame, AgentProcessOptions } from "./agent-rpc-client";
 import { sessionKey } from "./engine";
 import { getCodexHome, getCodexWebDir } from "./codex-config";
 import { CodexRpcClient, denyCodexRequest, listCodexModels, object, type CodexFrame, type CodexObject, type CodexTransport } from "./codex-rpc-client";
+import { codexMcpStatus } from "./native-mcp-status";
 import { CodexEventProjector } from "./codex-events";
 import { generateCodexSessionTitle } from "./codex-session-title";
 import { AgentTasks } from "./agent-tasks";
@@ -330,6 +331,10 @@ export class CodexSession {
         const thread = object(result.thread);
         if (thread.id !== id) throw new Error("Codex returned a different child thread");
         return this.tasks.detail(id, codexTaskTranscript(thread));
+      }
+      case "get_mcp_status": {
+        try { return { servers: await codexMcpStatus(this.client, this.nativeId) }; }
+        catch { throw new Error("Codex MCP status is unavailable"); }
       }
       case "get_commands": return { commands: [] };
       case "get_tools": return []; // Do not invent a native tool inventory.

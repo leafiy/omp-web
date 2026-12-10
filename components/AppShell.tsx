@@ -49,7 +49,7 @@ import type { SessionInfo, SessionTreeNode } from "@/lib/types";
 import type { ProjectTrustStatus } from "@/lib/api-types";
 import type { ChatInputHandle } from "./ChatInput";
 import type { SessionStatsInfo } from "@/lib/pi-types";
-import { ClaudeMcpPanel } from "./ClaudeMcpPanel";
+import { SessionMcpPanel } from "./ClaudeMcpPanel";
 import { ClaudeCliResumePanel } from "./ClaudeCliResumePanel";
 import { TodoWidget } from "./TodoWidget";
 
@@ -944,7 +944,7 @@ export function AppShell() {
           {compactTopBar && showChat && <MobileToolbarMenu label={translate("toolbar.more")} onOpen={() => setActiveTopPanel(null)} items={[
             { key: "history", label: translate("history.full"), disabled: !selectedSession || !supportsHtmlExport(activeEngine), onSelect: handleViewFullHistory },
             { key: "system", label: translate("system.prompt"), onSelect: () => toggleTopPanel("system") },
-            ...(activeEngine === "claude" && !askActive && selectedSession ? [{ key: "mcp", label: translate("mcp.title"), onSelect: () => toggleTopPanel("mcp") }] : []),
+            ...(!askActive && selectedSession ? [{ key: "mcp", label: translate("mcp.title"), onSelect: () => toggleTopPanel("mcp") }] : []),
             ...(cliResumeCommand ? [{ key: "cli", label: translate("cliResume.title"), onSelect: () => toggleTopPanel("cli") }] : []),
             ...(sessionStats || contextUsage ? [{ key: "session", label: `${translate("session.title")}${contextUsage?.contextWindow ? ` · ${Math.round(contextUsage.contextWindow / 1000)}k` : ""}`, onSelect: () => toggleTopPanel("session") }] : []),
             ...(activeEngine === "omp" ? [{ key: "branches", label: translate("i18n.branches"), onSelect: () => toggleTopPanel("branches") }] : []),
@@ -1090,7 +1090,7 @@ export function AppShell() {
                 </svg>
                  {!isMobile && <span>{translate("system.label")}</span>}
               </button>
-              {activeEngine === "claude" && !askActive && selectedSession && (
+              {!askActive && selectedSession && (
                 <button
                   onClick={() => toggleTopPanel("mcp")}
                   title={translate("mcp.title")}
@@ -1292,8 +1292,8 @@ export function AppShell() {
                   )}
                 </div>
               )}
-              {activeTopPanel === "mcp" && activeEngine === "claude" && !askActive && selectedSession && (
-                <ClaudeMcpPanel sessionId={selectedSession.id} />
+              {activeTopPanel === "mcp" && !askActive && selectedSession && (
+                <SessionMcpPanel key={selectedSession.id} sessionId={selectedSession.id} />
               )}
               {activeTopPanel === "cli" && cliResumeCommand && (
                 <ClaudeCliResumePanel key={cliResumeCommand} command={cliResumeCommand} />
