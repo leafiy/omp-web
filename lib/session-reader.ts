@@ -102,7 +102,7 @@ async function loadEngineSessions(engine: AgentEngine): Promise<SessionInfo[]> {
 }
 
 async function loadAllSessions(): Promise<SessionInfo[]> {
-  const groups = await Promise.all([loadEngineSessions("omp"), loadEngineSessions("pi"), loadEngineSessions("claude"), loadEngineSessions("codex")]);
+  const groups = await Promise.all([loadEngineSessions("omp"), loadEngineSessions("pi"), loadEngineSessions("claude"), loadEngineSessions("codex"), loadEngineSessions("opencode")]);
   return groups.flat().sort((a, b) => Date.parse(b.modified) - Date.parse(a.modified));
 }
 

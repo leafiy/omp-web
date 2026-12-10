@@ -144,6 +144,7 @@ export function filterModelOptions(options: ModelOption[], query: string): Model
 const THINKING_LEVELS = ["auto", "off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export function thinkingLevelOptions(engine: AgentEngine | undefined, available?: string[] | null) {
   return THINKING_LEVELS.filter(level => {
+    if (engine === "opencode") return level === "auto";
     if (engine === "claude") return level === "auto" || (level !== "off" && level !== "minimal" && Boolean(available?.includes(level)));
     return !available || available.length <= 1 || level === "auto" || available.includes(level);
   });

@@ -1,3 +1,4 @@
+import { openCodeModels } from "@/lib/opencode-models";
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { AgentRpcClient } from "@/lib/agent-rpc-client";
@@ -17,6 +18,10 @@ const EMPTY_MODELS: ModelsData = {
 };
 
 async function loadModels(cwd: string, engine: AgentEngine): Promise<ModelsData> {
+  if (engine === "opencode") {
+    const modelList = await openCodeModels(cwd);
+    return { ...EMPTY_MODELS, modelList, models: Object.fromEntries(modelList.map(m => [`opencode:${m.id}`, m.name])) };
+  }
   if (engine === "codex") {
     const client = new CodexRpcClient(cwd);
     client.onFrame((frame) => { if (frame.id !== undefined) denyCodexRequest(client, frame); });

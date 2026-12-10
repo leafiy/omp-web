@@ -61,7 +61,7 @@ export function NativeSkillsPanel({ engine, cwd, onClose, installedEngines }: { 
       </header>
       <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 13 }}>{zh ? "Agent" : "Agent"}
         <select aria-label={zh ? "技能所属 Agent" : "Skills agent"} value={selected} onChange={(event) => { const next = parseEngine(event.target.value); if (installedEngines[next] === true) { setSelected(next); setFilter(""); } }} style={controls}>
-          {(["omp", "pi", "claude", "codex"] as const).map((item) => <option key={item} value={item} disabled={installedEngines[item] !== true}>{engineLabel(item)}{installedEngines[item] === false ? (zh ? "（未安装）" : " (not installed)") : installedEngines[item] !== true ? (zh ? "（检测中）" : " (checking)") : ""}</option>)}
+          {(["omp", "pi", "claude", "codex", "opencode"] as const).map((item) => <option key={item} value={item} disabled={installedEngines[item] !== true}>{engineLabel(item)}{installedEngines[item] === false ? (zh ? "（未安装）" : " (not installed)") : installedEngines[item] !== true ? (zh ? "（检测中）" : " (checking)") : ""}</option>)}
         </select>
       </label>
       {!cwd ? <p role="status">{zh ? "请选择项目" : "Select a project"}</p> : <>

@@ -13,7 +13,7 @@ function read(cwd: string): Preferences {
 
 export function preferredEngine(cwd: string): AgentEngine | undefined {
   const engine = read(cwd).engine;
-  return engine === "omp" || engine === "pi" || engine === "claude" || engine === "codex" ? engine : undefined;
+  return engine === "omp" || engine === "pi" || engine === "claude" || engine === "codex" || engine === "opencode" ? engine : undefined;
 }
 
 export function preferredModel(cwd: string, engine: AgentEngine): PreferredModel | null {

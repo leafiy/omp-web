@@ -10,6 +10,7 @@ import { AgentTasks } from "./agent-tasks";
 import { taskTranscript } from "./agent-task-messages";
 import { ClaudeCodeSession } from "./claude-code-session";
 import { isAskCwd } from "./claude-ask";
+import { OpenCodeSession } from "./opencode-session";
 import { CodexSession } from "./codex-session";
 import { FollowUpSession } from "./follow-up-session";
 import { validateAgentImages } from "./image-attachments";
@@ -709,12 +710,12 @@ export async function startRpcSession(
     if (options.restartClaude && existing) await existing.shutdown();
     const processOptions = { engine, cwd: sessionCwd, sessionFile: sessionFile || undefined, initialModel: options.initialModel, thinkingLevel: options.thinkingLevel };
     const changed = () => { invalidateSessionListCache(); notifyRunningChange(); };
-    const native = engine === "codex"
+    const native = engine === "opencode" ? new OpenCodeSession({ ...processOptions, nativeId: header?.id }, changed) : engine === "codex"
       ? new CodexSession({ ...processOptions, nativeId: header?.id }, changed)
       : engine === "claude"
         ? new ClaudeCodeSession({ ...processOptions, nativeId: header?.id }, changed)
         : new AgentSessionWrapper(processOptions);
-    const session = new FollowUpSession(native, changed, !sessionFile);
+    const session = new FollowUpSession(native, changed, !sessionFile && engine !== "opencode");
     await session.start();
     const realSessionId = session.sessionId;
     if (sessionFile && realSessionId !== sessionId) {

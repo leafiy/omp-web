@@ -18,6 +18,7 @@ export function getPiAgentDir(): string {
 }
 
 export function getEngineAgentDir(engine: AgentEngine): string {
+  if (engine === "opencode") return join(homedir(), ".local", "state", "omp-web", "opencode");
   if (engine === "codex") return getCodexWebDir();
   if (engine === "claude") return getClaudeWebDir();
   return engine === "pi" ? getPiAgentDir() : getOmpAgentDir();

@@ -82,7 +82,7 @@ export function AppShell() {
   useEffect(() => {
     try {
       const stored = localStorage.getItem("omp-web:new-chat-engine");
-      if (stored === "omp" || stored === "pi" || stored === "claude" || stored === "codex") setNewSessionEngine(stored);
+      if (stored === "omp" || stored === "pi" || stored === "claude" || stored === "codex" || stored === "opencode") setNewSessionEngine(stored);
     } catch {
       // Engine selection remains usable when browser storage is unavailable.
     }
@@ -117,7 +117,7 @@ export function AppShell() {
     const controller = new AbortController();
     void fetch("/api/engines", { signal: controller.signal, cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((data) => {
       if (!Array.isArray(data?.engines) || controller.signal.aborted) return;
-      const found: Partial<Record<AgentEngine, boolean>> = { omp: false, pi: false, claude: false, codex: false };
+      const found: Partial<Record<AgentEngine, boolean>> = { omp: false, pi: false, claude: false, codex: false, opencode: false };
       for (const item of data.engines) { try { found[parseEngine(item.engine)] = item.installed === true; } catch { /* Unknown future engine. */ } }
       setInstalledEngines(found);
       setAskCwd(typeof data.askDir === "string" ? data.askDir : null);
@@ -126,7 +126,7 @@ export function AppShell() {
   }, [modelsRefreshKey]);
   useEffect(() => {
     if (selectedSession || installedEngines[newSessionEngine] !== false) return;
-    const available = (["omp", "pi", "claude", "codex"] as const).find(engine => installedEngines[engine] === true);
+    const available = (["omp", "pi", "claude", "codex", "opencode"] as const).find(engine => installedEngines[engine] === true);
     if (available) {
       setNewSessionEngine(available);
       try { localStorage.setItem("omp-web:new-chat-engine", available); } catch {}
@@ -934,7 +934,7 @@ export function AppShell() {
             onChange={(event) => { if (event.target.value === "ask") handleAskMode(); else handleEngineChange(parseEngine(event.target.value)); }}
             style={{ flex: compactTopBar ? "1 1 0" : undefined, flexShrink: 1, minWidth: compactTopBar ? 0 : 70, maxWidth: compactTopBar ? 160 : 190, height: compactTopBar ? 32 : 28, margin: "0 6px", padding: "0 4px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 12 }}
           >
-            {(["omp", "pi", "claude", "codex"] as AgentEngine[]).map(value => <option key={value} value={value} disabled={installedEngines[value] !== true}>
+            {(["omp", "pi", "claude", "codex", "opencode"] as AgentEngine[]).map(value => <option key={value} value={value} disabled={installedEngines[value] !== true}>
               {engineLabel(value)}{installedEngines[value] === false ? (locale === "zh-CN" ? "（未安装）" : " (not installed)") : installedEngines[value] !== true ? (locale === "zh-CN" ? "（检测中）" : " (checking)") : ""}
             </option>)}
             <option value="ask" disabled={!askCwd || installedEngines.claude !== true}>{locale === "zh-CN" ? "问答 (Claude)" : "Q&A (Claude)"}</option>

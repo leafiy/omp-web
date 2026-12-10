@@ -8,7 +8,7 @@
 | **中文输入优化** | **日常开发工作流** |
 | [![全角符号自动转半角、可选中译英和截图粘贴预览](./public/promo/xiaohongshu/03-input.png)](./public/promo/xiaohongshu/03-input.png) | [![多引擎会话、文件与 diff、内嵌终端和浏览器断线后继续运行](./public/promo/xiaohongshu/04-workflow.png)](./public/promo/xiaohongshu/04-workflow.png) |
 
-在我的 PC 上，omp-web 已经取代了单独的终端窗口。**主机部署一次，浏览器零配置：打开网址，登录，选项目就能开工。** OMP、Pi、Claude Code、Codex 继续用主机上原来的账号和模型。
+在我的 PC 上，omp-web 已经取代了单独的终端窗口。**主机部署一次，浏览器零配置：打开网址，登录，选项目就能开工。** OMP、Pi、Claude Code、Codex 和 [OpenCode](docs/opencode.zh-CN.md) 继续用主机上原来的账号和模型。
 
 <img width="3458" height="2158" alt="omp-web：项目会话、聊天和文件工作区" src="https://github.com/user-attachments/assets/1795000f-0d74-4fb4-95e5-a7ea8c681b2d" />
 

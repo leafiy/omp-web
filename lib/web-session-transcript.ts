@@ -39,11 +39,11 @@ export class WebSessionTranscript {
     readonly nativeId: string,
     readonly cwd: string,
     stateDir: string,
-    private readonly provider: "claude-code" | "codex-cli",
+    private readonly provider: "claude-code" | "codex-cli" | "opencode",
     existingPath?: string,
     init: { parentSession?: string } = {},
   ) {
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(nativeId)) throw new Error("Invalid native session UUID");
+    if (provider === "opencode" ? !/^ses_[a-zA-Z0-9_-]{1,120}$/.test(nativeId) : !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(nativeId)) throw new Error("Invalid native session ID");
     const dir = join(stateDir, "sessions");
     this.path = join(dir, `${nativeId}.jsonl`);
     if (existingPath) {

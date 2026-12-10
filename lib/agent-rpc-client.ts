@@ -172,7 +172,7 @@ export class AgentRpcClient {
 
   constructor(options: AgentProcessOptions, spawnProcess: typeof spawn = spawn) {
     this.engine = parseEngine(options.engine);
-    if (this.engine === "claude" || this.engine === "codex") throw new Error(`${this.engine} requires its own adapter, not OMP/Pi RPC`);
+    if (this.engine !== "omp" && this.engine !== "pi") throw new Error(`${this.engine} requires its own adapter, not OMP/Pi RPC`);
     const pi = this.engine === "pi";
     this.decoder = new AgentFrameDecoder(!pi);
     // Pi has no readiness negotiation or chunk extension; bound its complete JSONL records.

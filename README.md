@@ -8,7 +8,7 @@
 | **Input helpers** | **Everyday development** |
 | [![Automatic fullwidth-to-halfwidth conversion, optional translation, and screenshot paste previews (Chinese)](./public/promo/xiaohongshu/03-input.png)](./public/promo/xiaohongshu/03-input.png) | [![Multiple engines, files and diffs, embedded terminals, and work continuing after browser disconnects (Chinese)](./public/promo/xiaohongshu/04-workflow.png)](./public/promo/xiaohongshu/04-workflow.png) |
 
-On my PC, omp-web has replaced the standalone terminal window. **Set up the host once. There's nothing to configure in the browser: open the URL, sign in, and pick a project.** OMP, Pi, Claude Code, and Codex keep using their own accounts and models on the host.
+On my PC, omp-web has replaced the standalone terminal window. **Set up the host once. There's nothing to configure in the browser: open the URL, sign in, and pick a project.** OMP, Pi, Claude Code, Codex, and OpenCode keep using their own accounts and models on the host.
 
 <img width="3460" height="2148" alt="omp-web: project sessions, chat, and files in one workspace" src="https://github.com/user-attachments/assets/bd2c98e2-be32-44fe-b4f9-91cdb922e1d2" />
 

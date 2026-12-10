@@ -13,6 +13,7 @@ function openReader(engine: AgentEngine, cwd: string): NativeSkillReader {
     const session = new ClaudeCodeSession({ cwd, catalogOnly: true }, () => {});
     return { read: async () => { await session.start(); return session.send({ type: "get_skill_commands" }); }, destroy: () => session.destroy() };
   }
+  if (engine === "opencode") throw new Error("OpenCode ACP skill listing is not supported");
   if (engine === "codex") {
     const client = new CodexRpcClient(cwd);
     client.onFrame((frame) => { if (frame.id !== undefined) denyCodexRequest(client, frame); });
@@ -45,6 +46,7 @@ export function createNativeSkillsService(options: {
   return function getSkills(engine: AgentEngine, cwd: string, refresh = false): Promise<NativeSkillsReport> {
     const key = `${engine}\0${cwd}`, time = now(), previous = cache.get(key);
     if (previous && (previous.expiresAt === Infinity || time - previous.startedAt < 5000 || (!refresh && previous.expiresAt > time))) return previous.promise;
+    if (engine === "opencode") return Promise.resolve(failure(engine, cwd, "unavailable", "网页尚未接入 OpenCode 的技能目录。"));
     if (!installed(engine)) return Promise.resolve(failure(engine, cwd, "unavailable", "这台机器未检测到所选 Agent；不会借用其他工具的技能。"));
     if (active >= 4) return Promise.resolve(failure(engine, cwd, "unavailable", "正在读取其他项目，请稍后刷新。"));
     const entry: Entry = { startedAt: time, expiresAt: Infinity, promise: Promise.resolve(failure(engine, cwd, "error", "读取失败。")) };

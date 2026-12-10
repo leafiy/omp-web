@@ -5,7 +5,7 @@ import { engineLabel, type AgentEngine } from "@/lib/engine";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export async function GET() {
-  const engines = (["omp", "pi", "claude", "codex"] as AgentEngine[]).map((engine) => ({ ...discoverAgent(engine), label: engineLabel(engine) }));
+  const engines = (["omp", "pi", "claude", "codex", "opencode"] as AgentEngine[]).map((engine) => ({ ...discoverAgent(engine), label: engineLabel(engine) }));
   // Q&A conversations are the Claude sessions of this directory.
   let askDir: string | null = null;
   try { askDir = ensureAskDir(); }

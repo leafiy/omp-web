@@ -31,6 +31,7 @@ export async function GET(req: Request) {
     if (cwd instanceof Response) return cwd;
     if (engine === "pi") return Response.json({ ...getProjectTrustStatus(cwd, getPiAgentDir()), policy: "pi-native" });
     // Claude MVP does not load project settings, hooks, plugins or MCP servers.
+    if (engine === "opencode") return Response.json({ requiresTrust: false, trusted: false, policy: "opencode-native" });
     if (engine === "codex") return Response.json({ requiresTrust: false, trusted: false, policy: "codex-native" });
     if (engine === "claude") return Response.json({ requiresTrust: false, trusted: false, policy: "claude-native" });
     // Pi's trust store is not an OMP sandbox.

@@ -4,7 +4,7 @@ import { nativeSessionId } from "./engine";
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function isValidSessionId(sessionId: string | null): sessionId is string {
-  return !!sessionId && SESSION_ID_RE.test(nativeSessionId(sessionId));
+  return !!sessionId && (sessionId.startsWith("opencode:") ? /^ses_[a-zA-Z0-9_-]{1,120}$/.test(nativeSessionId(sessionId)) : SESSION_ID_RE.test(nativeSessionId(sessionId)));
 }
 
 function safeDecode(value: string): string {

@@ -54,7 +54,7 @@ async function codexUsage(): Promise<AgentUsage> {
 async function sessionUsage(sessionId?: string): Promise<AgentUsage | null> {
   const session = sessionId ? getRpcSession(sessionId) : undefined;
   // Claude Code and Codex show only their subscription cards; no separate current-session card.
-  if (!session?.isAlive() || session.engine === "codex" || session.engine === "claude") return null;
+  if (!session?.isAlive() || session.engine === "opencode" || session.engine === "codex" || session.engine === "claude") return null;
   if (session.isRunning()) return unavailableUsage(session.engine, "当前会话运行中，结束后再读取原生 Token 统计。");
   try {
     return normalizeSessionUsage(session.engine, await bounded(session.send({ type: "get_session_stats" }), 8000));

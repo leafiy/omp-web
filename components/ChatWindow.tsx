@@ -534,7 +534,7 @@ export function ChatWindow({ session, newSessionCwd, engine: newChatEngine, ask 
               }}
             >
               <div style={{ display: "flex", alignItems: "baseline", gap: 10, minWidth: 0, flex: 1, lineHeight: 1.4, overflow: "hidden" }}>
-                <span style={{ fontSize: 24, fontWeight: 300, letterSpacing: 0, color: "var(--text)", flexShrink: 0, whiteSpace: "nowrap" }}>{engine === "codex" ? "CX" : engine === "claude" ? "CC" : engine === "pi" ? "π" : "Ω"}</span>
+                <span style={{ fontSize: 24, fontWeight: 300, letterSpacing: 0, color: "var(--text)", flexShrink: 0, whiteSpace: "nowrap" }}>{engine === "opencode" ? "OC" : engine === "codex" ? "CX" : engine === "claude" ? "CC" : engine === "pi" ? "π" : "Ω"}</span>
                 <span style={{ fontSize: 24, color: "var(--text)", fontWeight: 300, letterSpacing: "0.12em", overflowWrap: "anywhere" }}>{engineLabel} Chat</span>
               </div>
               <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, flexShrink: 0 }}>

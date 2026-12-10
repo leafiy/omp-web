@@ -3,8 +3,8 @@ import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { AgentEngine } from "./engine";
 
-const names: Record<AgentEngine, string> = { omp: "omp", pi: "pi", claude: "claude", codex: "codex" };
-const overrides: Record<AgentEngine, string> = { omp: "OMP_WEB_EXECUTABLE", pi: "OMP_WEB_PI_EXECUTABLE", claude: "OMP_WEB_CC_EXECUTABLE", codex: "OMP_WEB_CODEX_EXECUTABLE" };
+const names: Record<AgentEngine, string> = { omp: "omp", pi: "pi", claude: "claude", codex: "codex", opencode: "opencode" };
+const overrides: Record<AgentEngine, string> = { omp: "OMP_WEB_EXECUTABLE", pi: "OMP_WEB_PI_EXECUTABLE", claude: "OMP_WEB_CC_EXECUTABLE", codex: "OMP_WEB_CODEX_EXECUTABLE", opencode: "OMP_WEB_OPENCODE_EXECUTABLE" };
 type DiscoveryOptions = { env?: NodeJS.ProcessEnv; home?: string; appRoot?: string; nodePath?: string; systemDirs?: string[] };
 export interface AgentInstallation {
   engine: AgentEngine;
@@ -39,6 +39,7 @@ export function discoverAgent(engine: AgentEngine, options: DiscoveryOptions = {
     } catch { /* Optional manager. */ }
   }
   // Pi's standalone installer adds this launcher to the interactive shell PATH only.
+  if (engine === "opencode") common.push(join(home, ".opencode", "bin"));
   if (engine === "pi") common.push(join(home, ".pi", "agent", "bin"));
   const configured = env[overrides[engine]];
   const dirs = [...new Set([...pathDirs, ...common])];

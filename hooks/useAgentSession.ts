@@ -2042,7 +2042,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         } finally { if (sessionIdRef.current === sid) scheduleEventStreamClose(sid); }
       }
       if (!supportsExtendedChat(engine)) {
-        if (commandName === "login" || commandName === "logout") return complete({ handled: true, message: engine === "codex"
+        if (commandName === "login" || commandName === "logout") return complete({ handled: true, message: engine === "opencode" ? "请在终端运行 opencode auth login / opencode auth logout 管理登录。" : engine === "codex"
           ? "请在终端运行 codex login / codex logout 管理 Codex 登录，不要把登录凭据发到聊天里。"
           : "请在终端运行 claude，使用其官方登录流程；网页不管理或复制登录凭据。" });
         if (engine === "claude") {
