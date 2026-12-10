@@ -428,6 +428,7 @@ export const enLocale: LocalePlugin = {
     "chat.extensionRequest": "extension request",
     "chat.cancel": "Cancel",
     "chat.confirm": "Confirm",
+    "chat.unsupportedAskForm": "This form contains controls the web app cannot display. Cancel to return to the conversation.",
     "chat.submit": "Submit",
     "chat.extensionInput": "Extension terminal input",
     "chat.extensionPanel": "Extension panel",

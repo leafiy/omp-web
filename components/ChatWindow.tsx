@@ -1,5 +1,6 @@
 "use client";
 import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
+import { OmpAskForm } from "./OmpAskForm";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AgentMessage, AssistantContentBlock, AssistantMessage, BashExecutionMessage, ExtensionUiRequest, SessionInfo, SessionTreeNode, ToolResultMessage, UserMessage } from "@/lib/types";
 import { engineForSession, engineLabel as getEngineLabel, supportsExtendedChat, supportsMessageFork, supportsTaskStop, type AgentEngine } from "@/lib/engine";
@@ -975,7 +976,7 @@ function NoticeShelf({ notices, floating = false, align = "left" }: { notices: N
   );
 }
 
-type ExtensionDialogRequest = Extract<ExtensionUiRequest, { method: "select" | "confirm" | "input" | "editor" }>;
+type ExtensionDialogRequest = Extract<ExtensionUiRequest, { method: "select" | "confirm" | "input" | "editor" | "form" }>;
 
 /** First line is the dialog heading; the rest (e.g. approval JSON) is body text, monospaced when it is JSON. */
 function splitDialogTitle(raw: string): { heading: string; detail: string; code: boolean } {
@@ -991,15 +992,17 @@ function ExtensionDialog({
   onRespond,
 }: {
   request: ExtensionDialogRequest;
-  onRespond: (request: ExtensionDialogRequest, response: { value: string } | { confirmed: boolean } | { cancelled: true }) => void;
+  onRespond: (request: ExtensionDialogRequest, response: { data: Record<string, string> } | { value: string } | { confirmed: boolean } | { cancelled: true }) => void;
 }) {
   const { t } = useI18n();
   const [value, setValue] = useState(request.method === "editor" ? request.prefill ?? "" : "");
-  const title = splitDialogTitle(request.title);
+  const title = splitDialogTitle(request.title ?? t("chat.extensionRequest"));
 
   useEffect(() => {
     setValue(request.method === "editor" ? request.prefill ?? "" : "");
   }, [request]);
+
+  if (request.method === "form") return <OmpAskForm key={request.id} html={request.html} title={title.heading} onSubmit={data => onRespond(request, { data })} onCancel={() => onRespond(request, { cancelled: true })} />;
 
   const submitValue = () => {
     if (request.method === "confirm") {

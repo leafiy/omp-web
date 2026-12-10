@@ -50,7 +50,7 @@ interface NativeState {
   [key: string]: unknown;
 }
 
-const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
+const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor", "form"]);
 const FORWARDED_COMMANDS = new Set([
   "abort", "steer", "follow_up", "set_model", "set_thinking_level", "compact",
   "set_session_name", "get_last_assistant_text", "set_auto_compaction", "set_auto_retry",

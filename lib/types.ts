@@ -112,7 +112,10 @@ export interface BashExecutionMessage {
 
 export type AgentMessage = UserMessage | AssistantMessage | ToolResultMessage | CustomMessage | BashExecutionMessage;
 
+export type FormAnswer = Record<string, string>;
+
 export type ExtensionUiRequest =
+  | { type: "extension_ui_request"; id: string; method: "form"; html: string; title?: string; timeout?: number; expiresAt?: number }
   | { type: "extension_ui_request"; id: string; method: "cancel"; targetId: string }
   | { type: "extension_ui_request"; id: string; method: "open_url"; url: string; launchUrl?: string; instructions?: string }
   | {
@@ -198,6 +201,7 @@ export type ExtensionUiRequest =
     };
 
 export type ExtensionUiResponse =
+  | { type: "extension_ui_response"; id: string; data: FormAnswer }
   | { type: "extension_ui_response"; id: string; value: string }
   | { type: "extension_ui_response"; id: string; confirmed: boolean }
   | { type: "extension_ui_response"; id: string; cancelled: true };

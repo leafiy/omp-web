@@ -428,6 +428,7 @@ export const zhCNLocale: LocalePlugin = {
     "chat.extensionRequest": "扩展请求",
     "chat.cancel": "取消",
     "chat.confirm": "确认",
+    "chat.unsupportedAskForm": "此表单含有网页暂不支持的控件。可取消表单，返回对话。",
     "chat.submit": "提交",
     "chat.extensionInput": "扩展终端输入",
     "chat.extensionPanel": "扩展面板",

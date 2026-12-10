@@ -157,7 +157,7 @@ function normalizeQueuedMessages(q?: { steering?: string[]; followUp?: string[];
   return { steering, followUp, items: ordered, queueEpoch: q?.queueEpoch, queueRevision: q?.queueRevision, followUpPaused: q?.followUpPaused };
 }
 
-type ExtensionUiDialogRequest = Extract<ExtensionUiRequest, { method: "select" | "confirm" | "input" | "editor" }>;
+type ExtensionUiDialogRequest = Extract<ExtensionUiRequest, { method: "select" | "confirm" | "input" | "editor" | "form" }>;
 type ExtensionUiCustomRequest = Extract<ExtensionUiRequest, { method: "custom" }>;
 export type NoticeType = "info" | "success" | "warning" | "error";
 
@@ -998,7 +998,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const respondToExtensionUi = useCallback(async (
     request: ExtensionUiDialogRequest,
-    response: { value: string } | { confirmed: boolean } | { cancelled: true },
+    response: { data: Record<string, string> } | { value: string } | { confirmed: boolean } | { cancelled: true },
   ) => {
     const sid = sessionIdRef.current;
     if (!sid) return;
@@ -1051,6 +1051,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       case "open_url":
         addNotice({ message: `${request.instructions ?? "Open this URL to continue"}: ${request.launchUrl ?? request.url}`, type: "info" });
         break;
+      case "form":
       case "select":
       case "confirm":
       case "input":
