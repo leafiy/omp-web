@@ -532,6 +532,7 @@ export const zhCNLocale: LocalePlugin = {
     "chat.imageTooLarge": "{name}：单张图片不能超过 {max}MB。",
     "chat.imageUnsupported": "当前浏览器无法打开：{names}。请转换为 PNG、JPEG 或 WebP，或先选择工作目录再作为文件附加。",
     "chat.imageUnsupportedTooLarge": "{name}：当前浏览器无法打开这张图片，大小也超过了作为文件附加的 25MB 上限。请转换为 PNG、JPEG 或 WebP。",
+    "chat.queuedImageAsFile": "图片已保存到工作目录。Steer 和后续消息将发送文件路径。",
     "chat.imageAsFile": "当前浏览器无法打开 {names}，已作为文件保存到工作目录。",
     "chat.pastedText": "粘贴文本",
     "chat.pastedTextMeta": "{lines} 行 · {chars} 字符",

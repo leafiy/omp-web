@@ -26,6 +26,13 @@ test("ordinary file drafts render removable cards outside the textarea and enabl
     const sendButton = html.match(/<button[^>]*class="sf-send-btn"[^>]*>/)?.[0];
     assert.ok(sendButton, "send button is present");
     assert.doesNotMatch(sendButton, /disabled/);
+    const running = renderToStaticMarkup(React.createElement(I18nProvider, null,
+      React.createElement(ChatInput, { draftKey: key, onSend() {}, onAbort() {}, onSteer() {}, onFollowUp() {}, isStreaming: true })));
+    for (const label of ["Steer", "Follow-up"]) {
+      const button = running.match(new RegExp('<button[^>]*aria-label="' + label + '"[^>]*>'))?.[0];
+      assert.ok(button, label);
+      assert.doesNotMatch(button, /disabled/);
+    }
   } finally { clearDraft(key); }
 });
 

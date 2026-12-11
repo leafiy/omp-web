@@ -531,6 +531,7 @@ export const enLocale: LocalePlugin = {
     "chat.imageTooLarge": "{name}: each image must be {max}MB or smaller.",
     "chat.imageUnsupported": "This browser cannot open: {names}. Convert them to PNG, JPEG or WebP, or select a working directory to attach them as files.",
     "chat.imageUnsupportedTooLarge": "{name}: this browser cannot open the image, and it is over the 25MB limit for attaching it as a file. Convert it to PNG, JPEG or WebP.",
+    "chat.queuedImageAsFile": "Image saved to the working directory. Steer and Follow-up will send its file path.",
     "chat.imageAsFile": "This browser cannot open {names}, so it was attached as a file in the working directory.",
     "chat.pastedText": "Pasted text",
     "chat.pastedTextMeta": "{lines} lines · {chars} chars",

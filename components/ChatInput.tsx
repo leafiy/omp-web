@@ -619,12 +619,17 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     try {
       const images: Array<{ file: File; type: string }> = [];
       const uploadFiles: File[] = [];
+      const queuedImageNames = new Set<string>();
       for (const file of files) {
         const type = await detectImageType(file).catch(() => {
           throw new Error(t("chat.fileReadFailed", { name: file.name }));
         });
-        if (type) images.push({ file, type });
-        else uploadFiles.push(file);
+        // Running queues accept file references but not native image blocks.
+        if (type && !(isStreaming && cwd)) images.push({ file, type });
+        else {
+          uploadFiles.push(file);
+          if (type) queuedImageNames.add(file.name);
+        }
       }
       const assertUploadable = () => {
         const oversized = uploadFiles.find((file) => file.size > MAX_UPLOAD_FILE_BYTES);
@@ -696,6 +701,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
           textareaRef.current?.focus();
           const asFiles = undecodable.filter((name) => files.some((file) => file.name === name));
           if (asFiles.length) setAttachmentNotice(t("chat.imageAsFile", { names: asFiles.join(", ") }));
+          else if (files.some((file) => queuedImageNames.has(file.name))) setAttachmentNotice(t("chat.queuedImageAsFile"));
         }
         if (result.errors?.length) {
           setAttachmentError(result.errors.map(({ name, error }) => `${name}: ${error}`).join("\n"));
@@ -717,7 +723,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
         setAttachmentBusy(false);
       }
     }
-  }, [cwd, t, replaceAttachedFiles]);
+  }, [cwd, isStreaming, t, replaceAttachedFiles]);
 
   const removeFile = useCallback((index: number) => {
     editRevisionRef.current++;
@@ -1395,7 +1401,8 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
 
   const handlePaste = useCallback((e: React.ClipboardEvent) => {
     const items = Array.from(e.clipboardData?.items ?? []);
-    const files = items.filter((item) => item.kind === "file")
+    const clipboardFiles = Array.from(e.clipboardData.files ?? []);
+    const files = clipboardFiles.length ? clipboardFiles : items.filter((item) => item.kind === "file")
       .map((item) => item.getAsFile()).filter((file): file is File => file !== null);
     if (files.length) {
       e.preventDefault();
