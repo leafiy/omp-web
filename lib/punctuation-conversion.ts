@@ -51,12 +51,16 @@ export function convertPromptPunctuation(text: string, enabled: boolean): string
 }
 
 // Consume the left character only; the right one can start the next pair.
-const wordCharacter = "[\\p{Script=Han}A-Za-z0-9Ａ-Ｚａ-ｚ０-９]";
-const internalSpaces = new RegExp(`(${wordCharacter})\\p{Zs}+(?=${wordCharacter})`, "gu");
+const hanOrDigit = "[\\p{Script=Han}0-9０-９]";
+const english = "[A-Za-zＡ-Ｚａ-ｚ]";
+const internalSpaces = new RegExp(
+  `(${hanOrDigit})\\p{Zs}+(?=${hanOrDigit}|${english})|(${english})\\p{Zs}+(?=${hanOrDigit})`,
+  "gu",
+);
 
 export function removePromptSpaces(text: string): string {
   if (/^[!/]/.test(text.trimStart())) return text;
-  return text.replace(internalSpaces, "$1");
+  return text.replace(internalSpaces, "$1$2");
 }
 
 function browserSwitch(key: string, initial: boolean) {

@@ -26,8 +26,8 @@ export function PunctuationSettings() {
       </label>
       <div style={{ marginTop: 6, fontSize: 12, color: "var(--text-muted)" }}>
         {zh
-          ? "默认关闭。开启后，发送前删除这些字符之间的所有空格，包括英文单词之间的空格。保留换行和制表符，不修改命令。"
-          : "Off by default. Before sending, remove all spaces between these characters, including spaces between English words. Line breaks, tabs and commands are preserved."}
+          ? "默认关闭。发送前删除汉字、英文字母和数字之间的空格（包括连续空格），但保留英文单词之间的空格。保留换行和制表符，不修改命令。"
+          : "Off by default. Before sending, remove all spaces between these characters, except between English words. Line breaks, tabs and commands are preserved."}
       </div>
     </section>
   );
