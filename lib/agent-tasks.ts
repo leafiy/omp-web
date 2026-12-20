@@ -143,25 +143,62 @@ export class AgentTasks {
     this.put(id, { status: s, active: s === "running" }); this.publish();
   }
 
+  /** Consume web-extension frames internally: nested arguments and output are not main-turn SSE. */
+  piBackground(frame: AgentFrame): boolean {
+    if (frame.type === "extension_ui_request" && frame.method === "setStatus" && frame.statusKey === "omp-web:background") {
+      if (typeof frame.statusText !== "string" || frame.statusText.length > 4096) return true;
+      let job: Record<string, unknown>;
+      try { job = obj(JSON.parse(frame.statusText)); } catch { return true; }
+      const id = text(job.id), title = text(job.title);
+      if (!id || !title || (job.tool !== "bash" && job.tool !== "subagent")) return true;
+      const kind = `pi-background-${job.tool}`;
+      const old = this.tasks.get(id);
+      if (job.status === "running" && !old) {
+        this.put(id, { title, kind, active: true, status: "running" });
+      } else if ((job.status === "completed" || job.status === "failed") && old?.active && old.kind === kind) {
+        this.put(id, { active: false, status: job.status });
+      } else return true;
+      this.publish();
+      return true;
+    }
+    const parent = text(frame.parentToolCallId);
+    if (!parent || !frame.type.startsWith("tool_execution_")) return false;
+    const job = this.tasks.get(parent);
+    if (!job || job.kind !== `pi-background-${frame.toolName}`) return false;
+    if (!job.active || frame.type === "tool_execution_start") return true;
+    const result = obj(frame.partialResult ?? frame.result);
+    const results = obj(result.details).results;
+    const messages = frame.toolName === "subagent" && Array.isArray(results) ? obj(results[0]).messages : undefined;
+    const transcript = taskTranscript(Array.isArray(messages) && messages.length ? messages : [{ role: "tool", content: result.content }]);
+    // The detail panel polls while active. Don't fan out the entire task list
+    // on every chunk of a noisy command's output.
+    if (transcript.messages.length) this.transcripts.set(parent, transcript);
+    return true;
+  }
+
   pi(frame: AgentFrame): void {
     const call = text(frame.toolCallId);
     if (!call) return;
     if (frame.type === "tool_execution_start" && frame.toolName === "subagent") {
       this.put(call, { title: "subagent", status: "running", active: true, detail: "details_unavailable" }); this.publish(); return;
     }
-    if (!["tool_execution_update", "tool_execution_end"].includes(frame.type) || !this.tasks.has(call)) return;
+    if (!["tool_execution_update", "tool_execution_end"].includes(frame.type) || this.tasks.get(call)?.kind !== "subagent") return;
     const result = obj(frame.partialResult ?? frame.result), details = obj(result.details);
     const ended = frame.type === "tool_execution_end";
     // Known official extension contract only. Do not forward its messages/stderr/task prompts.
     if (["single", "parallel", "chain"].includes(String(details.mode)) && Array.isArray(details.results)
-      && details.results.length > 0 && details.results.every(raw => typeof obj(raw).agent === "string" && typeof obj(raw).exitCode === "number")) {
+      && details.results.length > 0 && details.results.every(raw => {
+        const child = obj(raw);
+        return typeof child.agent === "string" && (typeof child.exitCode === "number" || (child.exitCode === null && status(child.status) !== "unknown"));
+      })) {
       this.put(call, { active: false, status: "unknown", hidden: true });
       details.results.forEach((raw, index) => {
         const t = obj(raw);
-        if (typeof t.agent !== "string" || typeof t.exitCode !== "number") return;
         const id = `${call}:${typeof t.step === "number" ? t.step : index}`;
-        // The example initializes exitCode to 0 before spawning: only the final tool result proves completion.
-        const s = !ended ? "running" : t.stopReason === "aborted" ? "stopped" : t.stopReason === "error" ? "failed" : t.exitCode === 0 ? "completed" : t.exitCode === -1 ? "unknown" : "failed";
+        // Current Pi reports explicit child states (including null exitCode).
+        // Legacy examples initialize exitCode to zero even before spawning.
+        const explicit = status(t.status);
+        const s = explicit !== "unknown" ? explicit : !ended ? "running" : t.stopReason === "aborted" ? "stopped" : t.stopReason === "error" ? "failed" : t.exitCode === 0 ? "completed" : t.exitCode === -1 ? "unknown" : "failed";
         this.put(id, { parentId: call, title: text(t.agent) || id, status: s, active: s === "running" });
         if (Array.isArray(t.messages)) this.transcripts.set(id, taskTranscript(t.messages));
       });

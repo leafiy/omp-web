@@ -112,7 +112,7 @@ export interface BashExecutionMessage {
 
 export type AgentMessage = UserMessage | AssistantMessage | ToolResultMessage | CustomMessage | BashExecutionMessage;
 
-export type FormAnswer = Record<string, string>;
+export type FormAnswer = Record<string, string | string[]>;
 
 export type ExtensionUiRequest =
   | { type: "extension_ui_request"; id: string; method: "form"; html: string; title?: string; timeout?: number; expiresAt?: number }

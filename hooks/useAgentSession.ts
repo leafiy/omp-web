@@ -9,6 +9,7 @@ import type {
   AgentMessage,
   ExtensionStatusItem,
   ExtensionUiRequest,
+  FormAnswer,
   ExtensionWidgetItem,
   SessionInfo,
   SessionTreeNode,
@@ -998,7 +999,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const respondToExtensionUi = useCallback(async (
     request: ExtensionUiDialogRequest,
-    response: { data: Record<string, string> } | { value: string } | { confirmed: boolean } | { cancelled: true },
+    response: { data: FormAnswer } | { value: string } | { confirmed: boolean } | { cancelled: true },
   ) => {
     const sid = sessionIdRef.current;
     if (!sid) return;

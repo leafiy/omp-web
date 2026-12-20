@@ -207,7 +207,10 @@ export class AgentSessionWrapper {
     }
     this.activityRevision++;
     if (this.engine === "omp") this.tasks.omp(frame);
-    else this.tasks.pi(frame);
+    else if (this.tasks.piBackground(frame)) {
+      this.resetIdleTimer();
+      return;
+    } else this.tasks.pi(frame);
     if (this.engine === "omp" && frame.type === "prompt_result") {
       // Late completion of an older prompt must not settle a newer prompt.
       if (typeof frame.id !== "string" || !this.prompts.has(frame.id)) return;
@@ -379,7 +382,9 @@ export class AgentSessionWrapper {
       engine: this.engine,
       tasks: this.tasks.snapshot(),
       model: this.state.model ? { id: this.state.model.id, provider: this.state.model.provider } : undefined,
-      isPromptRunning: this.busy || this.prompts.size > 0,
+      // Pi can start a custom-message turn without a prompt RPC. On reconnect
+      // the browser must wait for agent_settled, not a nonexistent prompt_done.
+      isPromptRunning: this.prompts.size > 0 || (this.engine !== "pi" && this.busy),
       isBashRunning: this.bashRunning,
       isCompacting: this.compactionRunning,
       contextUsage: this.engine === "pi" ? this.piContextUsage : this.state.contextUsage,

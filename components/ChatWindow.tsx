@@ -2,7 +2,7 @@
 import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
 import { OmpAskForm } from "./OmpAskForm";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { AgentMessage, AssistantContentBlock, AssistantMessage, BashExecutionMessage, ExtensionUiRequest, SessionInfo, SessionTreeNode, ToolResultMessage, UserMessage } from "@/lib/types";
+import type { AgentMessage, AssistantContentBlock, AssistantMessage, BashExecutionMessage, ExtensionUiRequest, FormAnswer, SessionInfo, SessionTreeNode, ToolResultMessage, UserMessage } from "@/lib/types";
 import { engineForSession, engineLabel as getEngineLabel, supportsExtendedChat, supportsMessageFork, supportsTaskStop, type AgentEngine } from "@/lib/engine";
 import { ClaudeRewindDialog } from "./ClaudeRewindDialog";
 import { normalizeCustomPanelLines, parseAnsiLine } from "@/lib/ansi";
@@ -992,7 +992,7 @@ function ExtensionDialog({
   onRespond,
 }: {
   request: ExtensionDialogRequest;
-  onRespond: (request: ExtensionDialogRequest, response: { data: Record<string, string> } | { value: string } | { confirmed: boolean } | { cancelled: true }) => void;
+  onRespond: (request: ExtensionDialogRequest, response: { data: FormAnswer } | { value: string } | { confirmed: boolean } | { cancelled: true }) => void;
 }) {
   const { t } = useI18n();
   const [value, setValue] = useState(request.method === "editor" ? request.prefill ?? "" : "");

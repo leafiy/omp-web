@@ -71,6 +71,14 @@ PI_CODING_AGENT_DIR="${OMP_WEB_PI_AGENT_DIR:-$HOME/.pi/agent}" "${OMP_WEB_PI_EXE
 - LF-only JSONL、请求 ID 匹配、退出传播、EOF 清理与超时终止；OMP 支持 v2 分块协商，Pi 使用有大小上限的完整 JSONL 行，不等待 OMP 的 ready 事件。
 - 页面显示会话实际使用的 OMP / Pi 引擎；Web 版本与 Agent 版本分开，不把 Pi 包版本标成 OMP 版本。
 
+## Pi 网页后台任务
+
+在 Pi 网页会话中可以说「把这个检查放到后台，结束后告诉我结果」。随会话加载的 `bin/pi-web-reload.mjs` 提供 `web_background`，主 agent 可用它启动一条有限时长的 Bash 命令或一个已配置的用户子代理。要求本机 Pi 支持 `ctx.executeTool`，且相应工具已启用、可嵌套调用；仍走 Pi 原生工具校验和权限钩子。没有这些能力时不会改用直接启动系统进程的方式执行。
+
+- 输入框上方显示任务标题、运行状态，展开并点选任务可查看输出或子代理对话。主 agent 结束本轮后后台任务仍运行，切回同一个存活会话会重新获取快照。普通 Pi 子代理也显示原生上报的进度，包括运行中 `exitCode: null` 的版本。
+- `web_background` 完成或失败时通过 Pi `sendMessage` 投递结果（最多保留末尾 8000 个字符）。主 agent 忙时排为 follow-up，空闲时主动开启一轮汇报，可能产生模型费用。普通前台工具不额外唤起模型。
+- 只跟踪本会话内的任务，不接管终端、`nohup`、`&` 或其他进程。任务和实时输出不跨 Pi 进程重启保留；网页没有 Pi 单任务停止按钮。不要用于常驻服务。
+
 ## 网页更新 OMP 并重启
 
 > 后续统一设置改造：左下角入口改为“设置”，提供 Pi、OMP、Claude Code、Codex 四个更新按钮；共享更新锁，旧 `/api/omp/update` 仍只更新 OMP。用户已授权上线，82 项测试、构建、基础 API 和浏览器模拟检查通过，没有实际升级任何 CLI。发布结果见 `/opt/omp-web-settings-release-dh8GTLne/status.json`；新实现和说明见 [软件更新](./software-updates.zh-CN.md)。以下记录最初的 OMP 专用更新实现。
