@@ -1,16 +1,10 @@
 # omp-web — Development Notes
 
-## Canonical workspace
-
-Develop, test, commit, build, deploy and run this fork only from the existing canonical checkout: `~/code/omp-web` (on 192.168.52.3: `/root/code/omp-web`), exposed in the devbox/distrobox environment as `/root/2/devbox-distrobox/code/omp-web`. These are environment-specific paths to the same workspace, not separate checkouts; use the path available in the current environment rather than requiring the host path to exist. Keep `.git`, `node_modules` and `.next` in that directory. Use its existing checkout; do not create another checkout, worktree or external release/build directory. Local logs and inactive rollback archives belong under its git-ignored `.local/`; credentials and native agent data remain in their existing protected locations.
-
-For migration, builds, deployment, rollback or service-path changes, read [the single-workspace procedure](./docs/workspace.zh-CN.md). Historical `/opt/omp-web*` deployment records are not current instructions. Stop the production service before building into its `.next`; a conversation hosted by that service must finish before a separately supervised maintenance task stops it.
-
-## Execution and verification
+## Environment
 
 Chat uses a **local OMP or Pi executable over JSONL RPC**, selected when a session is created. Before changing engine selection, agent commands, model/auth discovery, session persistence, tool selection, or deployment, read [docs/native-omp.zh-CN.md](./docs/native-omp.zh-CN.md). It records protocol differences, data isolation, and rollout status.
 
-Runtime checks require explicit task-specific user authorization. Source edits do not authorize tests, typechecks, starting OMP, model requests, dependency installation, builds, deployment synchronization, or service restarts. Request each necessary operation/target separately. Existing production `.next` files may serve the active web client; do not overwrite them merely to verify code.
+Resolve paths from the checkout and the target environment. Keep credentials and native agent data outside the repository. A running Next.js service may serve files directly from `.next`; avoid overwriting its active build.
 
 ## Architecture
 
@@ -52,7 +46,7 @@ GET /api/models     →      cache keyed by engine + cwd → ephemeral native RP
 
 - `lib/engine.ts` owns web session keys: OMP IDs remain unchanged; Pi keys are `pi:<nativeId>`. Strip only at the native seam. Native headers and entry IDs are never rewritten or prefixed.
 - New sessions default to OMP. The browser selector starts a new conversation; existing IDs pin the engine for resume, SSE, commands, history, export and forks. A client cannot relabel an existing session.
-- `lib/engine-paths.ts` selects isolated stores. Pi uses `OMP_WEB_PI_AGENT_DIR` or `~/.pi/agent`, not the service's legacy `PI_CODING_AGENT_DIR` (which currently belongs to OMP). Do not copy credentials between engines or allow both stores to resolve to the same directory.
+- `lib/engine-paths.ts` selects isolated stores. Pi uses `OMP_WEB_PI_AGENT_DIR` or `~/.pi/agent`, independently of `PI_CODING_AGENT_DIR`, which may point to OMP data. Do not copy credentials between engines or allow both stores to resolve to the same directory.
 
 - Resume the selected engine by exact path, never by `--continue`. A new OMP chat loads `--config bin/omp-new-session.yml` (`autoResume: false`): OMP's native `autoResume` would otherwise reopen the cwd's latest session on a plain launch. Keep that file on disk; OMP re-reads overlays and hands them to subagents. Each engine owns persistence; keep OMP's native session leases and never steal a terminal session.
 - Message Fork means before that user entry: OMP `branch`, Pi `fork`, Claude Code `forkSession` up to the preceding native chain entry (its UUIDs are remapped; the web projection is copied with `parentSession`). Whole-session Fork uses the engine's own supported operation. Identity changes must release the OLD registry key before returning the new, engine-qualified web ID.
@@ -91,7 +85,7 @@ The frontend shows the active engine, not a Pi dependency version under an OMP l
 - `lib/worktree.ts` groups linked worktrees by main `projectRoot`. Dirty removal returns 409 so the user can decide whether to force it.
 - Session trees are projected to shallow UI structures in the session route; avoid recursive operations over arbitrarily deep histories.
 - The embedded terminal uses its own registry/stream endpoints and can run independently of chat. Its security switches must not disable agent RPC accidentally. A browser shell preference is only a request: `lib/terminal-shells.ts` spawns an `/etc/shells` entry or its automatic default, resolved once at creation; reattaching keeps the running shell.
-- Preserve local upload work in `ChatInput`, `useDragDrop`, `file-upload-limits` and the files route. Image attachments and persisted ordinary files have different limits/handling. Engines receive only PNG/JPEG/GIF/WebP: `lib/image-prepare.ts` identifies images by content and converts or shrinks them in the browser; one the browser cannot decode becomes a file card with a visible notice. Limits live in `lib/image-attachments.ts`. `proxyClientMaxBodySize` in `next.config.ts` must cover the largest upload, or the proxy silently truncates the body.
+- Keep upload handling consistent across `ChatInput`, `useDragDrop`, `file-upload-limits` and the files route. Image attachments and persisted ordinary files have different limits/handling. Engines receive only PNG/JPEG/GIF/WebP: `lib/image-prepare.ts` identifies images by content and converts or shrinks them in the browser; one the browser cannot decode becomes a file card with a visible notice. Limits live in `lib/image-attachments.ts`. `proxyClientMaxBodySize` in `next.config.ts` must cover the largest upload, or the proxy silently truncates the body.
 - A long text paste (`lib/pasted-text.ts`) is a `[paste #n …]` marker in the composer, never inline text. Sending expands it inside `<pasted-text>` so the transcript folds it into an attachment; `!`/`/` command drafts expand verbatim. Every view of user text (bubble, outline, minimap, queue, input history) goes through that module — do not print the raw wrapper or the pasted body.
 - The Next proxy bypasses `/events`; SSE routes must enforce their own authentication/origin checks before exposing data or starting processes.
 - Web login is mandatory (no anonymous mode, no Basic Auth prompt). `bin/web-credentials.js` owns the credentials file and signed session tokens; `lib/web-auth.ts` checks the `omp_web_session` cookie. Guards return `webAuthRequired()` (401 + `X-OMP-Web-Auth`) so the browser redirects to `/login`; never send `WWW-Authenticate`.
@@ -99,7 +93,7 @@ The frontend shows the active engine, not a Pi dependency version under an OMP l
 ## Translation
 
 - Optional and web-only, not an engine feature. `lib/translate-config.ts` keeps `{ endpoint, model, apiKey }` in `~/.config/omp-web/translate.json` (or `OMP_WEB_TRANSLATE_FILE`), mode 0600, never in an agent directory; the config GET never returns the key. Without settings, no translate button renders.
-- `POST /api/translate` calls the OpenAI-compatible chat-completions API from the server (browsers may not reach a LAN gateway). Prompts live in `lib/translate-text.ts`: one user message, no system message. Index-Translate (the default) uses its fixed template with `temperature: 0`; `hy-mt*` models (anna's `/services/hy-mt2/v1`, model `hy-mt2-1.8b`) use the Hunyuan-MT template and the server's sampling. Code fences stay verbatim; long prose is chunked.
+- `POST /api/translate` calls the OpenAI-compatible chat-completions API from the server (browsers may not reach a LAN gateway). Prompts live in `lib/translate-text.ts`: one user message, no system message. Index-Translate (the default) uses its fixed template with `temperature: 0`; `hy-mt*` models use the Hunyuan-MT template and the server's sampling. Code fences stay verbatim; long prose is chunked.
 - Message translations are display-only and never written to a transcript. A shown one is remembered per conversation in this browser (`lib/message-translations.ts`: localStorage, bounded, keyed by web session ID + source-text hash), so switching conversations, folded turns and reloads keep it; a request still running when you switch away finishes and is kept; closing it forgets it. The composer toggle under the input (off → ZH→EN → EN→ZH) is remembered per conversation under its draft key, so other chats stay off; a new chat keeps it when it becomes a session or changes directory. It translates send/steer/follow-up text before it goes out, so the transcript holds the translation. Paste markers stay atomic and `!`/`/` drafts go out untranslated. A failed or cancelled translation, or an edit meanwhile, sends nothing and keeps the draft.
 
 ## Todo list
@@ -113,7 +107,7 @@ The frontend shows the active engine, not a Pi dependency version under an OMP l
 
 Main routes are under `app/api/agent`, `app/api/sessions`, `app/api/models`, `app/api/files`, and `app/api/worktrees`. HTML export delegates to the session's pinned engine and cleans up a private temporary output directory.
 
-`lib/omp-rpc.test.mjs` uses fake processes and temporary files; it must not call a real engine or model. Runtime verification is task-specific: source changes do not reuse a previous feature's test/build/deploy permission. When authorized, use existing dependencies; missing prerequisites do not authorize installation.
+`lib/omp-rpc.test.mjs` uses fake processes and temporary files; it must not call a real engine or model.
 
 ## Styling
 
