@@ -432,6 +432,7 @@ export const enLocale: LocalePlugin = {
     "chat.extensionRequest": "extension request",
     "chat.cancel": "Cancel",
     "chat.confirm": "Confirm",
+    "chat.askRaw": "View raw JSON",
     "chat.askTitle": "Questions for you",
     "chat.askOther": "Other (write your own)",
     "chat.askMultiple": "Select one or more",

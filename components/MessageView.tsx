@@ -6,7 +6,7 @@ import { ChatImage } from "./ChatImage";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
-import { getToolPreview } from "@/lib/tool-preview";
+import { getAskHistory, getToolPreview, type AskHistoryRow } from "@/lib/tool-preview";
 import { claudeInputDiff, isClaudeFileTool, todoGroups, type TodoGroup } from "@/lib/tool-input-diff";
 import { getAssistantErrorMessage, isEmptyThinkingBlock } from "@/lib/message-display";
 import { parseUnifiedPatch, type SplitDiffCell } from "@/lib/patch";
@@ -831,6 +831,7 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
     : null;
   const resultIsEmpty = resultText === null ? false : (resultText.trim() === "(no output)" || resultText.trim() === "");
   const isError = result?.isError ?? false;
+  const askHistory = useMemo(() => isError ? null : getAskHistory(block, resultText), [block, resultText, isError]);
 
   return (
     <div
@@ -865,7 +866,7 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
           {block.toolName}
         </span>
         <span style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
-          {getToolPreview(block, result?.isError ? null : resultText)}
+          {getToolPreview(block, isError ? null : resultText, askHistory)}
         </span>
         {duration !== undefined && (
           <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{duration}s</span>
@@ -878,8 +879,10 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
       {/* ── Claude Code TodoWrite: the list itself, always visible ── */}
       {todos && <TodoListView groups={todos} />}
 
+      {expanded && askHistory && <AskHistoryView rows={askHistory} input={inputStr} result={resultText} />}
+
       {/* ── Expanded: input args ── */}
-      {expanded && !hideInput && (
+      {expanded && !askHistory && !hideInput && (
         <pre
           style={{
             margin: 0,
@@ -899,7 +902,7 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
       )}
 
       {/* ── Paired result — only shown when expanded. A pending edit shows its input diff. ── */}
-      {expanded && (shownDiff ? (
+      {expanded && !askHistory && (shownDiff ? (
         <PairedDiffResult
           diff={shownDiff}
         />
@@ -912,6 +915,28 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
       ))}
     </div>
   );
+}
+
+function AskHistoryView({ rows, input, result }: { rows: AskHistoryRow[]; input: string; result: string | null }) {
+  const { t } = useI18n();
+  return <div style={{ padding: "0 12px 10px", overflowWrap: "anywhere", lineHeight: 1.6 }}>
+    <dl style={{ margin: 0 }}>
+      {rows.map(({ question, answers }, i) => (
+        <div key={question} style={{ padding: "9px 0", borderTop: "1px solid var(--border)" }}>
+          <dt style={{ color: "var(--text-muted)", whiteSpace: "pre-wrap" }}>{i + 1}. {question}</dt>
+          <dd style={{ margin: "4px 0 0 4px", paddingLeft: 10, borderLeft: "2px solid var(--accent)", color: "var(--text)", fontSize: 13, whiteSpace: "pre-wrap" }}>
+            {answers.length === 1 ? answers[0] : <ul style={{ listStyle: "disc", margin: 0, paddingLeft: 16 }}>
+              {answers.map((answer, index) => <li key={index}>{answer}</li>)}
+            </ul>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+    <details style={{ color: "var(--text-dim)" }}>
+      <summary style={{ cursor: "pointer" }}>{t("chat.askRaw")}</summary>
+      <pre style={{ whiteSpace: "pre-wrap", maxHeight: 320, overflow: "auto" }}>{input}{result && `\n\n${result}`}</pre>
+    </details>
+  </div>;
 }
 
 function TodoListView({ groups }: { groups: TodoGroup[] }) {

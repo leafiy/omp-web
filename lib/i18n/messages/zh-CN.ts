@@ -432,6 +432,7 @@ export const zhCNLocale: LocalePlugin = {
     "chat.extensionRequest": "扩展请求",
     "chat.cancel": "取消",
     "chat.confirm": "确认",
+    "chat.askRaw": "查看原始 JSON",
     "chat.askTitle": "请回答以下问题",
     "chat.askOther": "其他（自行填写）",
     "chat.askMultiple": "可多选",
