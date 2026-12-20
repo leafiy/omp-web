@@ -10,6 +10,9 @@ export interface AgentTask {
   ambient?: boolean;
   hidden?: boolean;
   detail?: string;
+  startedAt?: number;
+  exitCode?: number;
+  progressRevision?: number;
   updatedAt: number;
 }
 export interface AgentTaskSnapshot {
@@ -26,7 +29,9 @@ export interface AgentTaskTranscript {
   messages: AgentTaskMessage[];
   truncated: boolean;
 }
+export interface TaskProgressLine { at: number; text: string }
 export interface AgentTaskDetail extends AgentTaskTranscript {
+  progress?: TaskProgressLine[];
   task: AgentTask;
   available: boolean;
 }

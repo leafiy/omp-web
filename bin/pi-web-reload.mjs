@@ -6,6 +6,38 @@ function outputTail(result) {
   return text.length > 8000 ? `[earlier output omitted]\n${text.slice(-8000)}` : text;
 }
 export default function (pi) {
+  // Pi RPC supports input, not custom TUI components. Keep Pi's native
+  // dialog id, signal and timeout; the web adapter decodes this placeholder.
+  pi.registerTool({
+    name: "ask",
+    label: "Ask",
+    exposure: "model-only",
+    description: "Ask the user one or more questions in one web dialog and wait for answers. Omit options for free text. Choices always allow a custom answer. Cancellation is not approval.",
+    promptGuidelines: ["When a user decision is needed, use ask instead of printing a questionnaire. Use the user's language. Group related questions; never assume consent on cancellation."],
+    parameters: Type.Object({
+      questions: Type.Array(Type.Object({
+        question: Type.String({ minLength: 1, maxLength: 2000 }),
+        header: Type.Optional(Type.String({ maxLength: 100 })),
+        options: Type.Optional(Type.Array(Type.Object({
+          label: Type.String({ minLength: 1, maxLength: 160 }),
+          description: Type.Optional(Type.String({ maxLength: 500 })),
+        }), { maxItems: 12 })),
+        multiSelect: Type.Optional(Type.Boolean({ description: "Allow multiple choices" })),
+      }), { minItems: 1, maxItems: 8 }),
+    }),
+    async execute(id, { questions }, signal, _update, ctx) {
+      if (!ctx.hasUI || signal?.aborted) throw new Error("No active web dialog available");
+      const payload = JSON.stringify({ id, questions });
+      if (payload.length > 64000) throw new Error("Questionnaire too large; split it into smaller groups");
+      const value = await ctx.ui.input("Pi · Ask", `omp-web:ask:v1:${payload}`, { signal, timeout: 300000 });
+      if (!value || signal?.aborted) {
+        return { content: [{ type: "text", text: "No answers: cancelled or timed out. Do not assume approval." }], details: { cancelled: true } };
+      }
+      const answers = JSON.parse(value);
+      return { content: [{ type: "text", text: JSON.stringify(answers) }], details: { answers } };
+    },
+  });
+
   const jobs = new Map();
   pi.on("session_shutdown", () => {
     for (const controller of jobs.values()) controller.abort();

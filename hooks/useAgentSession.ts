@@ -214,7 +214,7 @@ export interface UseAgentSessionOptions {
   newSessionCwd: string | null;
   engine?: AgentEngine;
   onNewSession?: (cwd: string, engine: AgentEngine) => void;
-  onAgentEnd?: () => void;
+  onAgentEnd?: (failed?: boolean) => void;
   onSessionCreated?: (session: SessionInfo) => void;
   onSessionForked?: (newSessionId: string) => void;
   onSessionNameChange?: (sessionId: string, name: string) => void;
@@ -1113,12 +1113,16 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     return wasRunning;
   }, []);
 
+  const backgroundFailure = useRef(false);
   const applyTaskSnapshot = useCallback((snapshot?: AgentTaskSnapshot) => {
     if (!snapshot) return;
     const previous = taskSnapshotRef.current;
     if (retiredTaskEpochsRef.current.has(snapshot.epoch)) return;
     if (previous?.epoch === snapshot.epoch && previous.revision > snapshot.revision) return;
     if (previous && previous.epoch !== snapshot.epoch) retiredTaskEpochsRef.current.add(previous.epoch);
+    if (previous?.epoch !== snapshot.epoch) backgroundFailure.current = false;
+    else if (snapshot.tasks.some(task => task.kind.startsWith("pi-background-") && task.status === "failed"
+      && previous.tasks.some(old => old.id === task.id && old.active))) backgroundFailure.current = true;
     taskSnapshotRef.current = snapshot;
     if (hasActiveTasks(snapshot)) completionDeferredRef.current = true;
     taskStatusStaleRef.current = false;
@@ -1134,7 +1138,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     completionDeferredRef.current = false;
     if (notifiedCompletionRevisionRef.current === completionRevisionRef.current) return;
     notifiedCompletionRevisionRef.current = completionRevisionRef.current;
-    onAgentEnd?.();
+    if (backgroundFailure.current) {
+      backgroundFailure.current = false;
+      onAgentEnd?.(true);
+    } else onAgentEnd?.();
   }, [onAgentEnd]);
 
   useEffect(() => {

@@ -7,6 +7,8 @@ import { resolve } from "node:path";
 import { AgentRpcClient, piReloadExtension, type AgentFrame, type AgentProcessOptions } from "./agent-rpc-client";
 import { engineForSession, nativeSessionId, parseEngine, sessionKey, type AgentEngine } from "./engine";
 import { piWebEvent, piWireCommand } from "./pi-rpc-adapter";
+import { askAnswers, askQuestions } from "./question-dialog";
+import type { AskQuestion } from "./types";
 import { ompEventNotice } from "./omp-rpc-events";
 import { AgentTasks } from "./agent-tasks";
 import { taskTranscript } from "./agent-task-messages";
@@ -53,6 +55,7 @@ interface NativeState {
   [key: string]: unknown;
 }
 
+const PI_ASK_PREFIX = "omp-web:ask:v1:";
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor", "form"]);
 const FORWARDED_COMMANDS = new Set([
   "abort", "steer", "follow_up", "set_model", "set_thinking_level", "compact",
@@ -211,6 +214,12 @@ export class AgentSessionWrapper {
       this.resetIdleTimer();
       return;
     } else this.tasks.pi(frame);
+    // Pi resolves an aborted ctx.ui.input locally without an RPC cancel event.
+    if (this.engine === "pi" && frame.type === "tool_execution_end" && frame.toolName === "ask" && typeof frame.toolCallId === "string") {
+      for (const [targetId, pending] of this.pendingUi) {
+        if (pending.piAskCall === frame.toolCallId) this.handleUiRequest({ type: "extension_ui_request", method: "cancel", id: randomUUID(), targetId });
+      }
+    }
     if (this.engine === "omp" && frame.type === "prompt_result") {
       // Late completion of an older prompt must not settle a newer prompt.
       if (typeof frame.id !== "string" || !this.prompts.has(frame.id)) return;
@@ -279,6 +288,19 @@ export class AgentSessionWrapper {
         this.client.write({ type: "extension_ui_response", id, cancelled: true });
         this.startupNotices.push({ type: "extension_ui_request", id: randomUUID(), method: "notify", notifyType: "warning", message: `${this.label} startup dialog was cancelled before the browser connected: ${String(frame.title ?? frame.method)}. Run the relevant command again in this chat or in the local ${this.label} terminal.` });
         return;
+      }
+      if (this.engine === "pi" && frame.method === "input" && frame.title === "Pi · Ask"
+        && typeof frame.placeholder === "string" && frame.placeholder.startsWith(PI_ASK_PREFIX)) {
+        const raw = frame.placeholder.slice(PI_ASK_PREFIX.length);
+        let payload: { id?: unknown; questions?: unknown } | undefined;
+        try { if (raw.length <= 64_000) payload = JSON.parse(raw); } catch { /* decline below */ }
+        const questions = askQuestions(payload?.questions);
+        if (!questions || typeof payload?.id !== "string" || !payload.id) {
+          this.client.write({ type: "extension_ui_response", id, cancelled: true });
+          this.emit({ type: "extension_ui_request", id: randomUUID(), method: "notify", notifyType: "warning", message: "Pi sent an invalid questionnaire. No answer was submitted." });
+          return;
+        }
+        frame = { type: frame.type, id, method: "input", title: frame.title, piAskCall: payload.id, questions, timeout: frame.timeout };
       }
       frame = { ...frame, ...(typeof frame.timeout === "number" ? { expiresAt: Date.now() + frame.timeout } : {}) };
       this.pendingUi.set(id, frame);
@@ -401,10 +423,19 @@ export class AgentSessionWrapper {
     const type = String(command.type);
     if (type === "extension_ui_response") {
       if (typeof command.id !== "string" || !this.pendingUi.has(command.id)) return null;
-      this.client.write(command);
+      const pending = this.pendingUi.get(command.id)!;
+      if (this.engine === "pi" && pending.piAskCall) {
+        const answers = command.cancelled === true ? undefined : askAnswers(pending.questions as AskQuestion[], command.data);
+        if (!answers && command.cancelled !== true) throw new Error("Answer each question before submitting");
+        this.client.write({ type, id: command.id, ...(answers ? { value: JSON.stringify(answers) } : { cancelled: true }) });
+      } else this.client.write(command);
       this.pendingUi.delete(command.id);
       clearTimeout(this.uiTimers.get(command.id));
       this.uiTimers.delete(command.id);
+      if (this.engine === "pi" && pending.piAskCall) {
+        // Dismiss the same pending question on other attached clients too.
+        this.emit({ type: "extension_ui_request", method: "cancel", id: randomUUID(), targetId: command.id });
+      }
       notifyRunningChange();
       return null;
     }

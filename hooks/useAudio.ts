@@ -2,9 +2,9 @@
 
 import { useState, useRef, useCallback, useEffect } from "react";
 
-function playTone(ctx: AudioContext) {
+function playTone(ctx: AudioContext, failed: boolean) {
   const now = ctx.currentTime;
-  const freqs = [523.25, 659.25];
+  const freqs = failed ? [440, 329.63, 220] : [523.25, 659.25];
   freqs.forEach((freq, i) => {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -75,13 +75,13 @@ export function useAudio() {
     window.dispatchEvent(new CustomEvent(SOUND_TOGGLE_EVENT, { detail: next }));
   }, [unlockAudio]);
 
-  const playDone = useCallback(() => {
+  const playDone = useCallback((failed = false) => {
     if (!enabledRef.current) return;
     const ctx = getCtx();
     if (!ctx) return;
     const play = () => {
       try {
-        playTone(ctx);
+        playTone(ctx, failed);
       } catch {
         // AudioContext not available
       }

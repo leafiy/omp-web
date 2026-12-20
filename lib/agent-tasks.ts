@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentEngine } from "./engine";
 import type { AgentFrame } from "./agent-rpc-client";
-import type { AgentTask, AgentTaskSnapshot, AgentTaskStatus, AgentTaskDetail, AgentTaskTranscript } from "./agent-task-types";
+import type { AgentTask, AgentTaskSnapshot, AgentTaskStatus, AgentTaskDetail, AgentTaskTranscript, TaskProgressLine } from "./agent-task-types";
 import { taskTranscript } from "./agent-task-messages";
 
 const obj = (v: unknown): Record<string, unknown> => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
@@ -20,6 +20,8 @@ export class AgentTasks {
   private revision = 0;
   private tasks = new Map<string, AgentTask>();
   private transcripts = new Map<string, AgentTaskTranscript>();
+  private progress = new Map<string, TaskProgressLine[]>();
+  private pendingProgress = new Map<string, ReturnType<typeof setTimeout>>();
   private coverage: AgentTaskSnapshot["coverage"] = "partial";
   private claudeBackground?: Set<string>;
   constructor(private readonly engine: AgentEngine, private readonly changed: (frame: AgentFrame) => void) {}
@@ -31,12 +33,12 @@ export class AgentTasks {
   detail(id: string, transcript = this.transcripts.get(id)): AgentTaskDetail {
     const task = this.tasks.get(id);
     if (!task) throw new Error("Unknown task in this session");
-    return { task: { ...task }, available: transcript !== undefined, messages: transcript?.messages.map(message => ({ ...message })) ?? [], truncated: transcript?.truncated ?? false };
+    return { task: { ...task }, progress: this.progress.get(id)?.slice(), available: transcript !== undefined, messages: transcript?.messages.map(message => ({ ...message })) ?? [], truncated: transcript?.truncated ?? false };
   }
   private publish(): void {
     // Keep all live tasks, but only a bounded tail of completed tasks.
     const ended = [...this.tasks.values()].filter(t => !t.active);
-    for (const t of ended.slice(0, Math.max(0, ended.length - 100))) { this.tasks.delete(t.id); this.transcripts.delete(t.id); }
+    for (const t of ended.slice(0, Math.max(0, ended.length - 100))) { this.tasks.delete(t.id); this.transcripts.delete(t.id); this.progress.delete(t.id); }
     this.revision++;
     this.changed({ type: "task_snapshot", snapshot: this.snapshot() });
   }
@@ -48,6 +50,8 @@ export class AgentTasks {
   }
   unavailable(): void { this.coverage = "unavailable"; this.publish(); }
   disconnected(): void {
+    for (const timer of this.pendingProgress.values()) clearTimeout(timer);
+    this.pendingProgress.clear();
     for (const t of this.tasks.values()) if (t.active) this.put(t.id, { active: false, status: "unknown" });
     this.coverage = "unavailable"; this.publish();
   }
@@ -154,8 +158,10 @@ export class AgentTasks {
       const kind = `pi-background-${job.tool}`;
       const old = this.tasks.get(id);
       if (job.status === "running" && !old) {
-        this.put(id, { title, kind, active: true, status: "running" });
+        this.put(id, { title, kind, startedAt: Date.now(), active: true, status: "running" });
       } else if ((job.status === "completed" || job.status === "failed") && old?.active && old.kind === kind) {
+        clearTimeout(this.pendingProgress.get(id));
+        this.pendingProgress.delete(id);
         this.put(id, { active: false, status: job.status });
       } else return true;
       this.publish();
@@ -170,9 +176,39 @@ export class AgentTasks {
     const results = obj(result.details).results;
     const messages = frame.toolName === "subagent" && Array.isArray(results) ? obj(results[0]).messages : undefined;
     const transcript = taskTranscript(Array.isArray(messages) && messages.length ? messages : [{ role: "tool", content: result.content }]);
-    // The detail panel polls while active. Don't fan out the entire task list
-    // on every chunk of a noisy command's output.
     if (transcript.messages.length) this.transcripts.set(parent, transcript);
+    if (frame.toolName !== "bash") return true;
+    const exitCode = obj(result.structuredContent).exit_code;
+    if (frame.type === "tool_execution_end" && typeof exitCode === "number" && Number.isInteger(exitCode)) {
+      // Published together with the extension's terminal state.
+      this.put(parent, { exitCode });
+    }
+    // Bash sends cumulative snapshots. Keep only the last printable line per
+    // update, never command arguments or a child agent's internal transcript.
+    const line = transcript.messages.at(-1)?.text.trimEnd().split(/[\r\n]/).at(-1)
+      ?.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "").trim().slice(-240);
+    const lines = this.progress.get(parent) ?? [];
+    if (!line || lines.at(-1)?.text === line) return true;
+    const now = Date.now();
+    lines.push({ at: now, text: line });
+    if (lines.length > 30) lines.shift();
+    this.progress.set(parent, lines);
+    // Only a revision goes on SSE. Cap noisy streams at one push/s; the
+    // terminal snapshot also refreshes the tail including coalesced lines.
+    if (this.pendingProgress.has(parent)) return true;
+    const flush = () => {
+      this.pendingProgress.delete(parent);
+      if (!this.tasks.get(parent)?.active) return;
+      this.put(parent, { progressRevision: this.revision + 1 });
+      this.publish();
+    };
+    const delay = job.updatedAt + 1000 - now;
+    if (!job.progressRevision || delay <= 0) flush();
+    else {
+      const timer = setTimeout(flush, delay);
+      timer.unref?.();
+      this.pendingProgress.set(parent, timer);
+    }
     return true;
   }
 

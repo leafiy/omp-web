@@ -1,0 +1,82 @@
+.dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.dialog > strong {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.questions {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px 18px;
+  line-height: 1.5;
+}
+
+.questions fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.questions fieldset:not(:first-child),
+.questions fieldset + :is(label, p, div) {
+  margin-top: 18px;
+}
+
+.questions legend {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.questions label {
+  display: block;
+  padding: 7px 0;
+  cursor: pointer;
+}
+
+.questions :is(textarea, input[type="text"]) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 6px 0 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--text-dim);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.questions textarea {
+  min-height: 112px;
+  resize: vertical;
+}
+
+.questions :is(textarea, input[type="text"]):focus {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.actions {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+}

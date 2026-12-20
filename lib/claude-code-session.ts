@@ -21,7 +21,7 @@ import { ClaudeWebTranscript } from "./claude-code-store";
 import { forgetClaudeNativeTitle, readClaudeNativeTitle } from "./claude-native-title";
 import { readClaudeModels, readClaudeModelSettings, claudeEffortLevels, isClaudeEffort, type ClaudeModelSettings } from "./claude-models";
 import { NATIVE_IMAGE_MIME_TYPES, validateAgentImages, type Base64ImageAttachment } from "./image-attachments";
-import { questionDisplay } from "./question-dialog";
+import { askAnswers, askQuestions } from "./question-dialog";
 import type { AgentMessage, ExtensionUiRequest, UserMessage } from "./types";
 import type { ContextUsage } from "./pi-types";
 
@@ -716,14 +716,20 @@ export class ClaudeCodeSession {
       return { behavior: "deny", message: note ? `The user wants to keep planning. Feedback: ${note}` : "The user wants to keep planning. Do not start implementing yet." };
     }
     if (tool === "AskUserQuestion") {
-      if (!Array.isArray(input.questions) || !input.questions.length) return deny;
-      const answers: Record<string, string> = {};
-      for (const raw of input.questions) {
-        if (!raw || typeof raw !== "object" || typeof raw.question !== "string") return deny;
-        const answer = await this.ask({ type: "extension_ui_request", id: randomUUID(), method: "input", title: raw.question, ...questionDisplay(raw), placeholder: raw.multiSelect ? "Enter one or more answers" : "Enter your answer" }, signal, background);
-        if (answer.cancelled || typeof answer.value !== "string" || !answer.value.trim()) return deny;
-        answers[raw.question] = answer.value;
-      }
+      const questions = askQuestions(input.questions);
+      if (!questions) return deny;
+      const first = questions[0];
+      const answer = await this.ask({
+        type: "extension_ui_request", id: randomUUID(), method: "input", questions,
+        title: first.question, header: first.header, choices: first.choices,
+      }, signal, background);
+      if (signal.aborted || answer.cancelled) return deny;
+      // Older web clients can answer one question as plain text only.
+      const data = answer.data ?? (questions.length === 1 && typeof answer.value === "string"
+        ? { q0: first.multiSelect ? [answer.value] : answer.value } : undefined);
+      const result = askAnswers(questions, data);
+      if (!result) return deny;
+      const answers = Object.fromEntries(Object.entries(result).map(([key, value]) => [key, Array.isArray(value) ? value.join(", ") : value]));
       return { behavior: "allow", updatedInput: { ...input, answers } };
     }
     const details = JSON.stringify(input, null, 2);

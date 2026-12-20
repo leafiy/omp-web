@@ -30,7 +30,7 @@ export function getToolPreview(
     return compactPreview(`${input.op}${target ? ` · ${target}` : ""}`);
   }
 
-  if (block.toolName === "AskUserQuestion") {
+  if (block.toolName === "AskUserQuestion" || (block.toolName === "ask" && Array.isArray(input.questions))) {
     if (resultText?.trim() && resultText.trim() !== "(no output)") {
       return compactPreview(resultText);
     }

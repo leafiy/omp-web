@@ -1,4 +1,34 @@
-import type { ExtensionUiRequest } from "./types";
+import type { AskQuestion, ExtensionUiRequest } from "./types";
+
+// Both native protocols use the question as the answer key. Reject ambiguous
+// questions or options instead of silently replacing one answer with another.
+export function askQuestions(raw: unknown): AskQuestion[] | undefined {
+  if (!Array.isArray(raw) || !raw.length || raw.length > 8) return;
+  const questions: AskQuestion[] = [];
+  for (const item of raw) {
+    if (!item || typeof item.question !== "string" || !item.question.trim() || item.question.length > 2000
+      || questions.some(q => q.question === item.question)) return;
+    if (item.options != null && (!Array.isArray(item.options) || item.options.length > 12)) return;
+    const { header, choices = [] } = questionDisplay(item);
+    if (choices.length !== (item.options?.length ?? 0) || choices.some(c => !c.label)
+      || new Set(choices.map(c => c.label)).size !== choices.length) return;
+    questions.push({ question: item.question, header, choices, multiSelect: choices.length > 0 && item.multiSelect === true });
+  }
+  return questions;
+}
+
+export function askAnswers(questions: AskQuestion[], data: unknown): Record<string, string | string[]> | undefined {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return;
+  const answers = new Map<string, string | string[]>();
+  for (const [index, q] of questions.entries()) {
+    const value = (data as Record<string, unknown>)[`q${index}`];
+    const values = q.multiSelect ? value : [value];
+    if (!Array.isArray(values) || !values.length || values.length > q.choices.length + 1
+      || !values.every(v => typeof v === "string" && v.trim() && v.length <= 8000)) return;
+    answers.set(q.question, q.multiSelect ? values : values[0]);
+  }
+  return Object.fromEntries(answers);
+}
 
 type InputDialog = Extract<ExtensionUiRequest, { method: "input" }>;
 

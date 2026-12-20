@@ -71,6 +71,14 @@ PI_CODING_AGENT_DIR="${OMP_WEB_PI_AGENT_DIR:-$HOME/.pi/agent}" "${OMP_WEB_PI_EXE
 - LF-only JSONL、请求 ID 匹配、退出传播、EOF 清理与超时终止；OMP 支持 v2 分块协商，Pi 使用有大小上限的完整 JSONL 行，不等待 OMP 的 ready 事件。
 - 页面显示会话实际使用的 OMP / Pi 引擎；Web 版本与 Agent 版本分开，不把 Pi 包版本标成 OMP 版本。
 
+## Pi 网页提问（ask）
+
+网页版 Pi 的 `bin/pi-web-reload.mjs` 注册 `ask` 工具。可直接说「用 ask 一次问我一个单选、一个多选和一个开放问题，等我提交后再继续」。每次 1～8 题，每题最多 12 个选项，选项可带说明，选择题可自填其他答案。没有选项时直接输入文本。问题文本和同一题的选项名称不能重复。
+
+Pi 仍用原生 `ctx.ui.input` 和原请求 ID，网页将带版本标记的问卷转成结构化弹窗，返回 JSON 字符串，多选保留数组。Claude Code 的 `AskUserQuestion` 使用同一弹窗，答案转回其字符串格式。两者沿用 OMP 表单的布局样式，OMP 原生 HTML 表单和提交值不变。等待期间重连会重放尚未回答的弹窗，不保存未提交草稿。取消、停止或超过 5 分钟都不视作同意。
+
+该工具只加载在网页启动的交互式 Pi 会话，不会注入终端或以 JSON 打印模式独立运行的子代理。子代理需要用户决策时应由主 agent 收到结果后再调用 `ask`。
+
 ## Pi 网页后台任务
 
 在 Pi 网页会话中可以说「把这个检查放到后台，结束后告诉我结果」。随会话加载的 `bin/pi-web-reload.mjs` 提供 `web_background`，主 agent 可用它启动一条有限时长的 Bash 命令或一个已配置的用户子代理。要求本机 Pi 支持 `ctx.executeTool`，且相应工具已启用、可嵌套调用；仍走 Pi 原生工具校验和权限钩子。没有这些能力时不会改用直接启动系统进程的方式执行。

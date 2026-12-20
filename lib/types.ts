@@ -114,6 +114,13 @@ export type AgentMessage = UserMessage | AssistantMessage | ToolResultMessage | 
 
 export type FormAnswer = Record<string, string | string[]>;
 
+export interface AskQuestion {
+  question: string;
+  header?: string;
+  choices: { label: string; description?: string }[];
+  multiSelect: boolean;
+}
+
 export type ExtensionUiRequest =
   | { type: "extension_ui_request"; id: string; method: "form"; html: string; title?: string; timeout?: number; expiresAt?: number }
   | { type: "extension_ui_request"; id: string; method: "cancel"; targetId: string }
@@ -141,6 +148,7 @@ export type ExtensionUiRequest =
       id: string;
       method: "input";
       secret?: boolean;
+      questions?: AskQuestion[];
       title: string;
       placeholder?: string;
       /** Display-only question context built by the web adapters (Claude Code / Codex); the answer stays free text. */

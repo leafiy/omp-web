@@ -1,5 +1,6 @@
 "use client";
 import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
+import { AskQuestions } from "./AskQuestions";
 import { OmpAskForm } from "./OmpAskForm";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AgentMessage, AssistantContentBlock, AssistantMessage, BashExecutionMessage, ExtensionUiRequest, FormAnswer, SessionInfo, SessionTreeNode, ToolResultMessage, UserMessage } from "@/lib/types";
@@ -18,6 +19,7 @@ import { NewSessionDirectoryPicker } from "./NewSessionDirectoryPicker";
 import { clearDraft, getDraft, setDraft } from "@/lib/draft-store";
 import { moveSendTranslation } from "@/lib/translate-client";
 import { useI18n } from "@/hooks/useI18n";
+import { PiTaskProgress, usePiProgress } from "./PiTaskProgress";
 import { AgentTasksPanel } from "./AgentTasksPanel";
 import type { AgentTask } from "@/lib/agent-task-types";
 import { useAgentSession, type AgentPhase, type NoticeItem } from "@/hooks/useAgentSession";
@@ -195,9 +197,9 @@ export function ChatWindow({ session, newSessionCwd, engine: newChatEngine, ask 
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
   const soundedExtensionDialogIdRef = useRef<string | null>(null);
-  const wrappedOnAgentEnd = useCallback(() => {
+  const wrappedOnAgentEnd = useCallback((failed = false) => {
     if (soundEnabledRef.current) {
-      playDoneSoundRef.current();
+      playDoneSoundRef.current(failed);
     }
     onAgentEnd?.();
   }, [onAgentEnd]);
@@ -232,6 +234,7 @@ export function ChatWindow({ session, newSessionCwd, engine: newChatEngine, ask 
     onSessionNameChange,
     modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSessionStatsPanelOpen,
   });
+  const progressFeed = usePiProgress(session?.id ?? sessionIdRef.current ?? undefined, taskSnapshot);
   const sessionBusy = agentRunning || bashRunning;
   const isClaude = engine === "claude";
   // Claude Code Rewind: the dialog previews native checkpoints before restoring.
@@ -804,6 +807,7 @@ export function ChatWindow({ session, newSessionCwd, engine: newChatEngine, ask 
                 </>
               );
             })()}
+            <PiTaskProgress snapshot={taskSnapshot} feed={progressFeed} stale={taskStatusStale} />
             {streamState.isStreaming && streamState.streamingMessage && (
               <MessageView message={streamState.streamingMessage as AgentMessage} isStreaming modelNames={modelNames} cwd={messageCwd} sessionId={session?.id ?? sessionIdRef.current ?? undefined} onOpenFile={onOpenFile} />
             )}
@@ -870,7 +874,7 @@ export function ChatWindow({ session, newSessionCwd, engine: newChatEngine, ask 
           }}
         >
           <div style={{ maxWidth: 820, margin: "0 auto" }}>
-            <AgentTasksPanel snapshot={taskSnapshot} mainRunning={sessionBusy} stale={taskStatusStale} onOpen={onOpenTask ? task => { if (sessionIdRef.current) onOpenTask(sessionIdRef.current, task); } : undefined} onStop={supportsTaskStop(engine) && !taskStatusStale ? task => handleStopTask(task.id) : undefined} />
+            <AgentTasksPanel feed={progressFeed} snapshot={taskSnapshot} mainRunning={sessionBusy} stale={taskStatusStale} onOpen={onOpenTask ? task => { if (sessionIdRef.current) onOpenTask(sessionIdRef.current, task); } : undefined} onStop={supportsTaskStop(engine) && !taskStatusStale ? task => handleStopTask(task.id) : undefined} />
             <ExtensionWidgets widgets={belowEditorWidgets} />
           </div>
         </div>
@@ -1002,6 +1006,7 @@ function ExtensionDialog({
     setValue(request.method === "editor" ? request.prefill ?? "" : "");
   }, [request]);
 
+  if (request.method === "input" && request.questions?.length) return <AskQuestions key={request.id} questions={request.questions} onSubmit={data => onRespond(request, { data })} onCancel={() => onRespond(request, { cancelled: true })} />;
   if (request.method === "form") return <OmpAskForm key={request.id} html={request.html} title={title.heading} onSubmit={data => onRespond(request, { data })} onCancel={() => onRespond(request, { cancelled: true })} />;
 
   const submitValue = () => {
